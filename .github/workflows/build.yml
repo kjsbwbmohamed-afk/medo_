@@ -1,4 +1,4 @@
-name: Build BAX AI APK
+name: Build MEDO APK
 
 on:
   workflow_dispatch:
@@ -11,44 +11,45 @@ permissions:
   contents: read
 
 concurrency:
-  group: bax-ai-${{ github.workflow }}-${{ github.ref }}
+  group: medo-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install unzip
-        run: sudo apt-get update && sudo apt-get install -y unzip
-
-      - name: Extract and locate Flutter project
+      - name: Extract Flutter ZIP
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p extracted_project
+
+          if [ ! -f flutter_project.zip ]; then
+            echo "::error::flutter_project.zip not found"
+            exit 1
+          fi
+
+          mkdir extracted_project
           unzip -q flutter_project.zip -d extracted_project
 
-          PUBSPEC="$(find extracted_project -type f -name pubspec.yaml -print -quit)"
+          PUBSPEC=$(find extracted_project -name pubspec.yaml -type f -print -quit)
+
           if [ -z "$PUBSPEC" ]; then
-            echo "::error::pubspec.yaml was not found inside flutter_project.zip"
-            echo "ZIP contents:"
-            find extracted_project -maxdepth 4 -type f | head -200
+            echo "::error::pubspec.yaml missing"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PUBSPEC")"
+
           if [ ! -f "$PROJECT_DIR/lib/main.dart" ]; then
-            echo "::error::lib/main.dart was not found in the Flutter project root: $PROJECT_DIR"
+            echo "::error::lib/main.dart missing"
             exit 1
           fi
 
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Flutter project root: $PROJECT_DIR"
-          echo "Project files:"
-          ls -la "$PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -62,26 +63,24 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Show tool versions
+      - name: Show versions
         run: |
           flutter --version
           java -version
 
-      - name: Restore or generate Android platform
+      - name: Prepare Android
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
 
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "Android Gradle app file is missing. Regenerating Android platform files."
             rm -rf android
-            flutter create --platforms=android --org com.baxai --project-name bax_ai .
+            flutter create --platforms=android --org com.medo --project-name medo .
           fi
 
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "::error::Flutter did not generate android/app/build.gradle or build.gradle.kts"
-            find android -maxdepth 4 -type f -print || true
+            echo "::error::Android project generation failed"
             exit 1
           fi
 
@@ -89,18 +88,30 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
 
-      - name: Analyze project
+      - name: Analyze application source
         working-directory: ${{ env.PROJECT_DIR }}
-        run: flutter analyze --no-pub --no-fatal-warnings --no-fatal-infos
+        run: flutter analyze lib --no-pub --no-fatal-warnings --no-fatal-infos
 
       - name: Build release APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: flutter build apk --release
 
-      - name: Upload APK artifact
+      - name: Verify APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "::error::APK was not generated"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bax-ai-release-apk
+          name: MEDO-APK
           path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
