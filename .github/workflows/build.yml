@@ -11,10 +11,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -22,16 +22,17 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: 'stable'
           channel: 'stable'
           cache: true
 
-      - name: Create Android base project
+      - name: Create clean Android platform
         run: |
-          rm -rf lib pubspec.yaml test
-          flutter create --platforms=android --org=com.jessi --project-name=jessi_notes .
+          flutter create --platforms=android --org=com.jessi --project-name=jessi_notes app
+          cp -r app/android ./android
+          rm -rf app
+          chmod +x android/gradlew
 
-      - name: Write all JESSI NOTES source files
+      - name: Write JESSI NOTES project files
         run: |
           mkdir -p lib/theme lib/models lib/services lib/widgets lib/screens
 
@@ -48,14 +49,14 @@ jobs:
             flutter:
               sdk: flutter
             cupertino_icons: ^1.0.8
-            file_picker: ^8.1.2
-            path_provider: ^2.1.4
-            path: ^1.9.0
+            file_picker: ^8.3.7
+            path_provider: ^2.1.5
+            path: ^1.9.1
 
           dev_dependencies:
             flutter_test:
               sdk: flutter
-            flutter_lints: ^4.0.0
+            flutter_lints: ^5.0.0
 
           flutter:
             uses-material-design: true
@@ -357,12 +358,12 @@ jobs:
                 final y = (s.y + t * s.speed) % 1.0;
                 final twinkle = 0.5 + 0.5 * sin(t * 2 * pi * 4 + s.phase);
                 final alpha = (s.opacity * (0.5 + 0.5 * twinkle)).clamp(0.05, 1.0);
-                final paint = Paint()..color = Colors.white.withOpacity(alpha);
+                final paint = Paint()..color = Colors.white.withValues(alpha: alpha);
                 final offset = Offset(s.x * size.width, y * size.height);
                 canvas.drawCircle(offset, s.size, paint);
                 if (s.size > 1.5) {
                   final glow = Paint()
-                    ..color = const Color(0xFF8FBC4A).withOpacity(alpha * 0.3)
+                    ..color = const Color(0xFF8FBC4A).withValues(alpha: alpha * 0.3)
                     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
                   canvas.drawCircle(offset, s.size * 2.2, glow);
                 }
@@ -434,17 +435,17 @@ jobs:
                       bottomRight: Radius.circular(22),
                     ),
                     border: Border.all(
-                      color: glow.withOpacity(_pressed ? 1 : 0.7),
+                      color: glow.withValues(alpha: _pressed ? 1 : 0.7),
                       width: 1.6,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: color.withOpacity(_pressed ? 0.95 : 0.5),
+                        color: color.withValues(alpha: _pressed ? 0.95 : 0.5),
                         blurRadius: _pressed ? 28 : 16,
                         spreadRadius: _pressed ? 2 : 0,
                       ),
                       BoxShadow(
-                        color: glow.withOpacity(_pressed ? 0.55 : 0.25),
+                        color: glow.withValues(alpha: _pressed ? 0.55 : 0.25),
                         blurRadius: _pressed ? 14 : 8,
                       ),
                     ],
@@ -549,7 +550,7 @@ jobs:
                                     const EdgeInsets.symmetric(horizontal: 40),
                                 child: Divider(
                                   color: AppTheme.oliveGreenLight
-                                      .withOpacity(0.4),
+                                      .withValues(alpha: 0.4),
                                   thickness: 1,
                                 ),
                               ),
@@ -602,7 +603,7 @@ jobs:
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.15),
+                    color: color.withValues(alpha: 0.15),
                     borderRadius: const BorderRadius.only(
                       topLeft: Radius.circular(14),
                       topRight: Radius.circular(4),
@@ -610,9 +611,10 @@ jobs:
                       bottomRight: Radius.circular(14),
                     ),
                     border:
-                        Border.all(color: color.withOpacity(0.7), width: 1.2),
+                        Border.all(color: color.withValues(alpha: 0.7), width: 1.2),
                     boxShadow: [
-                      BoxShadow(color: color.withOpacity(0.4), blurRadius: 12),
+                      BoxShadow(
+                          color: color.withValues(alpha: 0.4), blurRadius: 12),
                     ],
                   ),
                   child: Row(
@@ -657,8 +659,8 @@ jobs:
                   fontWeight: bold ? FontWeight.bold : FontWeight.w600,
                   color: Colors.white,
                   shadows: [
-                    Shadow(color: glowColor.withOpacity(0.9), blurRadius: 22),
-                    Shadow(color: glowColor.withOpacity(0.5), blurRadius: 12),
+                    Shadow(color: glowColor.withValues(alpha: 0.9), blurRadius: 22),
+                    Shadow(color: glowColor.withValues(alpha: 0.5), blurRadius: 12),
                   ],
                 ),
               );
@@ -718,7 +720,8 @@ jobs:
                       letterSpacing: 1.2,
                       shadows: [
                         Shadow(color: current, blurRadius: 16),
-                        Shadow(color: current.withOpacity(0.6), blurRadius: 28),
+                        Shadow(
+                            color: current.withValues(alpha: 0.6), blurRadius: 28),
                       ],
                     ),
                   );
@@ -974,19 +977,19 @@ jobs:
             InputDecoration _decoration(String hint, {bool big = false}) {
               return InputDecoration(
                 hintText: hint,
-                hintStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
+                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
                 filled: true,
-                fillColor: Colors.white.withOpacity(0.05),
+                fillColor: Colors.white.withValues(alpha: 0.05),
                 contentPadding: EdgeInsets.all(big ? 16 : 14),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide:
-                      BorderSide(color: AppTheme.oliveGreen.withOpacity(0.5)),
+                      BorderSide(color: AppTheme.oliveGreen.withValues(alpha: 0.5)),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide:
-                      BorderSide(color: AppTheme.oliveGreen.withOpacity(0.5)),
+                      BorderSide(color: AppTheme.oliveGreen.withValues(alpha: 0.5)),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -1203,13 +1206,13 @@ jobs:
                                   return Container(
                                     margin: const EdgeInsets.only(bottom: 12),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.05),
+                                      color: Colors.white.withValues(alpha: 0.05),
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
-                                          color: color.withOpacity(0.5)),
+                                          color: color.withValues(alpha: 0.5)),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: color.withOpacity(0.2),
+                                          color: color.withValues(alpha: 0.2),
                                           blurRadius: 10,
                                         ),
                                       ],
@@ -1380,8 +1383,8 @@ jobs:
               sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/g' "$f"
               sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$f"
               sed -i 's/JavaVersion.VERSION_11/JavaVersion.VERSION_17/g' "$f"
-              sed -i 's/jvmTarget = "1.8"/jvmTarget = "17"/g' "$f"
-              sed -i 's/jvmTarget = "11"/jvmTarget = "17"/g' "$f"
+              sed -i 's/"1.8"/"17"/g' "$f"
+              sed -i 's/"11"/"17"/g' "$f"
             fi
           done
 
