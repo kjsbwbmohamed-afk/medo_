@@ -1,4 +1,4 @@
-name: Build JESSI NOTES APK
+name: JESSI NOTES APK
 
 on:
   push:
@@ -10,14 +10,16 @@ permissions:
 
 jobs:
   build:
+    name: Build JESSI NOTES
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -34,47 +36,18 @@ jobs:
             --platforms=android \
             --org=com.jessi \
             --project-name=jessi_notes \
-            tmp_app
+            app
 
-          mkdir -p android lib
-
-          cp -r tmp_app/android/. android/
-          rm -rf tmp_app
-
-      - name: Create project files
+      - name: Install dependencies
+        working-directory: app
         run: |
-          cat > pubspec.yaml <<'EOF'
-          name: jessi_notes
-          description: JESSI NOTES
-          publish_to: none
-          version: 1.0.0+1
+          flutter pub add file_picker path_provider path open_filex audioplayers
 
-          environment:
-            sdk: '>=3.3.0 <4.0.0'
-
-          dependencies:
-            flutter:
-              sdk: flutter
-            file_picker: ^8.1.2
-            path_provider: ^2.1.5
-            path: ^1.9.1
-            open_filex: ^4.5.0
-            audioplayers: ^6.1.0
-
-          dev_dependencies:
-            flutter_test:
-              sdk: flutter
-            flutter_lints: ^5.0.0
-
-          flutter:
-            uses-material-design: true
-          EOF
-
-          cat > analysis_options.yaml <<'EOF'
-          include: package:flutter_lints/flutter.yaml
-          EOF
-
-          cat > lib/main.dart <<'EOF'
+      - name: Create application
+        working-directory: app
+        shell: bash
+        run: |
+          cat > lib/main.dart <<'DART'
           import 'dart:async';
           import 'dart:convert';
           import 'dart:io';
@@ -83,25 +56,26 @@ jobs:
           import 'package:flutter/material.dart';
           import 'package:flutter/services.dart';
           import 'package:file_picker/file_picker.dart';
-          import 'package:path/path.dart' as p;
           import 'package:path_provider/path_provider.dart';
+          import 'package:path/path.dart' as p;
           import 'package:open_filex/open_filex.dart';
           import 'package:audioplayers/audioplayers.dart';
 
-          const Color bg = Color(0xFF050817);
-          const Color panel = Color(0xFF10182C);
-          const Color olive = Color(0xFF9BAF36);
-          const Color turquoise = Color(0xFF20D6C5);
-          const Color purple = Color(0xFFAE75FF);
-          const Color gold = Color(0xFFFFC857);
-          const Color orange = Color(0xFFFF873D);
+          const bg = Color(0xFF050817);
+          const panel = Color(0xFF111A30);
+          const olive = Color(0xFFA1B33D);
+          const turquoise = Color(0xFF25D6C7);
+          const purple = Color(0xFFB17BFF);
+          const gold = Color(0xFFFFC95C);
+          const orange = Color(0xFFFF873D);
 
-          void main() async {
-            WidgetsFlutterBinding.ensureInitialized();
-            await SystemChrome.setPreferredOrientations([
-              DeviceOrientation.portraitUp,
-            ]);
-            runApp(const JessiApp());
+          Future<Directory> getAppDirectory() async {
+            final root = await getApplicationDocumentsDirectory();
+            final dir = Directory(p.join(root.path, 'JESSI_NOTES'));
+            if (!await dir.exists()) {
+              await dir.create(recursive: true);
+            }
+            return dir;
           }
 
           class Note {
@@ -109,21 +83,21 @@ jobs:
             final String title;
             final String body;
             final String type;
-            final String? filePath;
-            final DateTime createdAt;
+            final String? path;
             final bool favorite;
+            final DateTime created;
 
             const Note({
               required this.id,
               required this.title,
               required this.body,
               required this.type,
-              this.filePath,
-              required this.createdAt,
+              this.path,
               this.favorite = false,
+              required this.created,
             });
 
-            Note copyWith({
+            Note copy({
               String? title,
               String? body,
               bool? favorite,
@@ -133,9 +107,9 @@ jobs:
                 title: title ?? this.title,
                 body: body ?? this.body,
                 type: type,
-                filePath: filePath,
-                createdAt: createdAt,
+                path: path,
                 favorite: favorite ?? this.favorite,
+                created: created,
               );
             }
 
@@ -144,36 +118,29 @@ jobs:
               'title': title,
               'body': body,
               'type': type,
-              'filePath': filePath,
-              'createdAt': createdAt.toIso8601String(),
+              'path': path,
               'favorite': favorite,
+              'created': created.toIso8601String(),
             };
 
-            factory Note.fromJson(Map<String, dynamic> j) {
+            factory Note.fromJson(Map<String, dynamic> json) {
               return Note(
-                id: j['id']?.toString() ?? DateTime.now().microsecondsSinceEpoch.toString(),
-                title: j['title']?.toString() ?? 'بدون عنوان',
-                body: j['body']?.toString() ?? '',
-                type: j['type']?.toString() ?? 'text',
-                filePath: j['filePath']?.toString(),
-                createdAt: DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
-                favorite: j['favorite'] == true,
+                id: '${json['id'] ?? DateTime.now().microsecondsSinceEpoch}',
+                title: '${json['title'] ?? ''}',
+                body: '${json['body'] ?? ''}',
+                type: '${json['type'] ?? 'text'}',
+                path: json['path'] as String?,
+                favorite: json['favorite'] == true,
+                created: DateTime.tryParse(
+                  '${json['created'] ?? ''}',
+                ) ?? DateTime.now(),
               );
             }
           }
 
-          class NoteStorage {
-            static Future<Directory> get directory async {
-              final base = await getApplicationDocumentsDirectory();
-              final dir = Directory(p.join(base.path, 'jessi_notes'));
-              if (!await dir.exists()) {
-                await dir.create(recursive: true);
-              }
-              return dir;
-            }
-
+          class NoteStore {
             static Future<File> get dataFile async {
-              final dir = await directory;
+              final dir = await getAppDirectory();
               return File(p.join(dir.path, 'notes.json'));
             }
 
@@ -181,19 +148,19 @@ jobs:
               try {
                 final file = await dataFile;
                 if (!await file.exists()) return [];
-                final decoded = jsonDecode(await file.readAsString());
-                if (decoded is! List) return [];
-                return decoded
-                    .whereType<Map>()
-                    .map((e) {
-                      try {
-                        return Note.fromJson(Map<String, dynamic>.from(e));
-                      } catch (_) {
-                        return null;
-                      }
-                    })
-                    .whereType<Note>()
-                    .toList();
+
+                final data = jsonDecode(await file.readAsString());
+                if (data is! List) return [];
+
+                return data.whereType<Map>().map((item) {
+                  try {
+                    return Note.fromJson(
+                      Map<String, dynamic>.from(item),
+                    );
+                  } catch (_) {
+                    return null;
+                  }
+                }).whereType<Note>().toList();
               } catch (_) {
                 return [];
               }
@@ -202,32 +169,45 @@ jobs:
             static Future<void> save(List<Note> notes) async {
               final file = await dataFile;
               final temp = File('${file.path}.tmp');
+
               await temp.writeAsString(
                 jsonEncode(notes.map((n) => n.toJson()).toList()),
                 flush: true,
               );
-              try {
-                await temp.rename(file.path);
-              } catch (_) {
-                await file.writeAsString(
-                  await temp.readAsString(),
-                  flush: true,
-                );
-                if (await temp.exists()) await temp.delete();
+
+              if (await file.exists()) {
+                await file.delete();
               }
+
+              await temp.rename(file.path);
             }
 
             static Future<String> copyAttachment(String source) async {
-              final dir = await directory;
-              final attachments = Directory(p.join(dir.path, 'attachments'));
-              if (!await attachments.exists()) {
-                await attachments.create(recursive: true);
+              final dir = Directory(
+                p.join((await getAppDirectory()).path, 'attachments'),
+              );
+
+              if (!await dir.exists()) {
+                await dir.create(recursive: true);
               }
-              final name = '${DateTime.now().microsecondsSinceEpoch}_${p.basename(source)}';
-              final destination = p.join(attachments.path, name);
-              await File(source).copy(destination);
-              return destination;
+
+              final name =
+                  '${DateTime.now().microsecondsSinceEpoch}_${p.basename(source)}';
+
+              return (await File(source).copy(
+                p.join(dir.path, name),
+              )).path;
             }
+          }
+
+          void main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+
+            await SystemChrome.setPreferredOrientations([
+              DeviceOrientation.portraitUp,
+            ]);
+
+            runApp(const JessiApp());
           }
 
           class JessiApp extends StatelessWidget {
@@ -238,17 +218,19 @@ jobs:
               return MaterialApp(
                 debugShowCheckedModeBanner: false,
                 title: 'JESSI NOTES',
-                theme: ThemeData(
-                  brightness: Brightness.dark,
+                theme: ThemeData.dark().copyWith(
                   scaffoldBackgroundColor: bg,
                   colorScheme: const ColorScheme.dark(
                     primary: olive,
                     secondary: turquoise,
-                    surface: panel,
                   ),
-                  fontFamily: 'Roboto',
-                  useMaterial3: true,
                 ),
+                builder: (context, child) {
+                  return Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: child!,
+                  );
+                },
                 home: const HomePage(),
               );
             }
@@ -263,38 +245,39 @@ jobs:
 
           class _HomePageState extends State<HomePage> {
             List<Note> notes = [];
-            bool ready = false;
+            bool loaded = false;
             bool favoritesOnly = false;
 
             @override
             void initState() {
               super.initState();
-              _load();
+              refresh();
             }
 
-            Future<void> _load() async {
-              final result = await NoteStorage.load();
+            Future<void> refresh() async {
+              final result = await NoteStore.load();
               if (!mounted) return;
+
               setState(() {
                 notes = result;
-                ready = true;
+                loaded = true;
               });
             }
 
-            Future<void> _saveAll() async {
+            Future<void> saveAll() async {
               try {
-                await NoteStorage.save(notes);
+                await NoteStore.save(notes);
               } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('تعذر الحفظ: $e')),
-                  );
-                }
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('تعذر الحفظ: $e')),
+                );
               }
             }
 
-            Future<void> _upsert(Note note) async {
+            Future<void> upsert(Note note) async {
               final index = notes.indexWhere((n) => n.id == note.id);
+
               setState(() {
                 if (index == -1) {
                   notes.insert(0, note);
@@ -302,142 +285,144 @@ jobs:
                   notes[index] = note;
                 }
               });
-              await _saveAll();
+
+              await saveAll();
             }
 
-            Future<void> _openEditor([Note? note]) async {
+            Future<void> openEditor([Note? note]) async {
               final result = await Navigator.push<Note>(
                 context,
                 MaterialPageRoute(
                   builder: (_) => NoteEditor(note: note),
                 ),
               );
-              if (result != null) await _upsert(result);
+
+              if (result != null) {
+                await upsert(result);
+              }
             }
 
-            Future<void> _pickAttachment(String type) async {
+            Future<void> pickFiles(String kind) async {
               try {
+                FileType fileType = FileType.any;
+
+                if (kind == 'image') fileType = FileType.image;
+                if (kind == 'audio') fileType = FileType.audio;
+                if (kind == 'document') fileType = FileType.custom;
+
                 final result = await FilePicker.platform.pickFiles(
-                  allowMultiple: type == 'files',
-                  type: FileType.any,
+                  type: fileType,
+                  allowedExtensions: kind == 'document'
+                      ? ['pdf', 'doc', 'docx', 'txt', 'ppt', 'pptx', 'xls', 'xlsx']
+                      : null,
+                  allowMultiple: kind == 'files',
                 );
 
                 if (result == null) return;
 
-                for (final picked in result.files) {
-                  final source = picked.path;
-                  if (source == null) continue;
+                for (final item in result.files) {
+                  if (item.path == null) continue;
 
-                  final copied = await NoteStorage.copyAttachment(source);
-                  final extension = p.extension(source).toLowerCase();
+                  final savedPath =
+                      await NoteStore.copyAttachment(item.path!);
 
-                  final actualType = type == 'image'
-                      ? 'image'
-                      : type == 'audio'
-                          ? 'audio'
-                          : type == 'document'
-                              ? 'document'
-                              : 'file';
+                  final type = kind == 'files' ? 'file' : kind;
 
-                  await _upsert(Note(
+                  await upsert(Note(
                     id: DateTime.now().microsecondsSinceEpoch.toString(),
-                    title: p.basenameWithoutExtension(source),
-                    body: picked.name,
-                    type: actualType,
-                    filePath: copied,
-                    createdAt: DateTime.now(),
+                    title: p.basenameWithoutExtension(item.name),
+                    body: item.name,
+                    type: type,
+                    path: savedPath,
+                    created: DateTime.now(),
                   ));
-
-                  if (extension.isEmpty) {
-                    debugPrint('Attachment has no extension');
-                  }
                 }
               } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('تعذر إضافة الملف: $e')),
-                  );
-                }
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('تعذر اختيار الملف: $e')),
+                );
               }
             }
 
-            void _showAddMenu() {
+            void showAddMenu() {
               showModalBottomSheet(
                 context: context,
-                backgroundColor: const Color(0xFF10182C),
+                backgroundColor: panel,
                 isScrollControlled: true,
                 shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(25),
+                  ),
                 ),
                 builder: (sheetContext) {
                   return SafeArea(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+                      padding: const EdgeInsets.all(18),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 42,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          const SizedBox(height: 20),
                           const Text(
                             'إضافة جديدة',
-                            style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           const SizedBox(height: 18),
-                          _AddButton(
+
+                          AddChoice(
                             title: 'أضف نص',
                             subtitle: 'اكتب واحفظ ملاحظاتك',
-                            icon: Icons.edit_note_rounded,
+                            icon: Icons.edit_note,
                             color: olive,
                             onTap: () {
                               Navigator.pop(sheetContext);
-                              _openEditor();
+                              openEditor();
                             },
                           ),
-                          _AddButton(
+
+                          AddChoice(
                             title: 'أضف صورة',
                             subtitle: 'اختر صورة من هاتفك',
-                            icon: Icons.image_rounded,
+                            icon: Icons.image,
                             color: turquoise,
                             onTap: () {
                               Navigator.pop(sheetContext);
-                              _pickAttachment('image');
+                              pickFiles('image');
                             },
                           ),
-                          _AddButton(
+
+                          AddChoice(
                             title: 'أضف صوت',
                             subtitle: 'اختر ملفًا صوتيًا',
-                            icon: Icons.headphones_rounded,
+                            icon: Icons.headphones,
                             color: purple,
                             onTap: () {
                               Navigator.pop(sheetContext);
-                              _pickAttachment('audio');
+                              pickFiles('audio');
                             },
                           ),
-                          _AddButton(
+
+                          AddChoice(
                             title: 'أضف مستند',
-                            subtitle: 'PDF أو مستند آخر',
-                            icon: Icons.description_rounded,
+                            subtitle: 'PDF ومستندات أخرى',
+                            icon: Icons.description,
                             color: gold,
                             onTap: () {
                               Navigator.pop(sheetContext);
-                              _pickAttachment('document');
+                              pickFiles('document');
                             },
                           ),
-                          _AddButton(
+
+                          AddChoice(
                             title: 'أضف ملفات',
                             subtitle: 'اختر ملفًا أو أكثر',
-                            icon: Icons.folder_rounded,
+                            icon: Icons.folder,
                             color: orange,
                             onTap: () {
                               Navigator.pop(sheetContext);
-                              _pickAttachment('files');
+                              pickFiles('files');
                             },
                           ),
                         ],
@@ -448,123 +433,224 @@ jobs:
               );
             }
 
-            Future<void> _toggleFavorite(Note note) async {
-              await _upsert(note.copyWith(favorite: !note.favorite));
-            }
-
-            Future<void> _delete(Note note) async {
-              setState(() => notes.removeWhere((n) => n.id == note.id));
-              await _saveAll();
-            }
-
-            Future<void> _openNote(Note note) async {
+            Future<void> openNote(Note note) async {
               if (note.type == 'text') {
-                await _openEditor(note);
+                await openEditor(note);
                 return;
               }
-              if (note.filePath == null || !File(note.filePath!).existsSync()) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('الملف غير موجود')),
-                  );
-                }
+
+              if (note.path == null ||
+                  !File(note.path!).existsSync()) {
+                if (!mounted) return;
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('الملف غير موجود'),
+                  ),
+                );
                 return;
               }
+
               if (note.type == 'image') {
                 if (!mounted) return;
-                Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => ImageViewer(path: note.filePath!),
-                ));
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ImageViewer(path: note.path!),
+                  ),
+                );
               } else if (note.type == 'audio') {
                 if (!mounted) return;
-                Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => AudioViewer(path: note.filePath!, title: note.title),
-                ));
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AudioViewer(
+                      path: note.path!,
+                      title: note.title,
+                    ),
+                  ),
+                );
               } else {
-                await OpenFilex.open(note.filePath!);
+                await OpenFilex.open(note.path!);
+              }
+            }
+
+            Color noteColor(String type) {
+              switch (type) {
+                case 'image': return turquoise;
+                case 'audio': return purple;
+                case 'document': return gold;
+                case 'file': return orange;
+                default: return olive;
+              }
+            }
+
+            IconData noteIcon(String type) {
+              switch (type) {
+                case 'image': return Icons.image;
+                case 'audio': return Icons.headphones;
+                case 'document': return Icons.description;
+                case 'file': return Icons.insert_drive_file;
+                default: return Icons.notes;
               }
             }
 
             @override
             Widget build(BuildContext context) {
-              final visible = notes.where((n) => !favoritesOnly || n.favorite).toList();
+              final visibleNotes = notes.where(
+                (n) => !favoritesOnly || n.favorite,
+              ).toList();
 
               return Scaffold(
-                body: StarfieldBackground(
+                body: SpaceBackground(
                   child: SafeArea(
                     child: Column(
                       children: [
+                        const SizedBox(height: 20),
+                        const AnimatedBrand(),
+                        const SizedBox(height: 24),
+
+                        const Text(
+                          'مرحبا جيسي',
+                          style: TextStyle(
+                            fontSize: 29,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+
+                        const SizedBox(height: 7),
+
+                        Text(
+                          'مساحتك الخاصة للأفكار والذكريات',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(.58),
+                          ),
+                        ),
+
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 18, 22, 12),
-                          child: Column(
+                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                          child: Row(
                             children: [
-                              const AnimatedBrand(),
-                              const SizedBox(height: 24),
-                              const Text(
-                                'مرحبا جيسي',
-                                style: TextStyle(
-                                  fontSize: 29,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1,
+                              Expanded(
+                                child: Text(
+                                  favoritesOnly ? 'المفضلة' : 'ملاحظاتي',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 7),
-                              Text(
-                                'مساحتك الخاصة للأفكار والذكريات',
-                                style: TextStyle(color: Colors.white.withOpacity(.58)),
-                              ),
-                              const SizedBox(height: 22),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      favoritesOnly ? 'المفضلة' : 'ملاحظاتي',
-                                      style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'المفضلة',
-                                    onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
-                                    icon: Icon(
-                                      favoritesOnly ? Icons.favorite : Icons.favorite_border,
-                                      color: gold,
-                                    ),
-                                  ),
-                                ],
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    favoritesOnly = !favoritesOnly;
+                                  });
+                                },
+                                icon: Icon(
+                                  favoritesOnly
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  color: gold,
+                                ),
                               ),
                             ],
                           ),
                         ),
+
                         Expanded(
-                          child: !ready
-                              ? const Center(child: CircularProgressIndicator(color: olive))
-                              : visible.isEmpty
+                          child: !loaded
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    color: olive,
+                                  ),
+                                )
+                              : visibleNotes.isEmpty
                                   ? Center(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.auto_awesome, size: 48, color: olive.withOpacity(.7)),
-                                          const SizedBox(height: 12),
-                                          Text(
-                                            favoritesOnly ? 'لا توجد مفضلة بعد' : 'ابدأ بإضافة أول ملاحظة',
-                                            style: TextStyle(color: Colors.white.withOpacity(.6)),
-                                          ),
-                                        ],
+                                      child: Text(
+                                        favoritesOnly
+                                            ? 'لا توجد مفضلة بعد'
+                                            : 'ابدأ بإضافة أول ملاحظة',
+                                        style: TextStyle(
+                                          color: Colors.white.withOpacity(.6),
+                                        ),
                                       ),
                                     )
                                   : ListView.builder(
-                                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-                                      itemCount: visible.length,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        15, 0, 15, 100,
+                                      ),
+                                      itemCount: visibleNotes.length,
                                       itemBuilder: (context, index) {
-                                        final note = visible[index];
-                                        return NoteTile(
-                                          note: note,
-                                          onTap: () => _openNote(note),
-                                          onFavorite: () => _toggleFavorite(note),
-                                          onDelete: () => _delete(note),
+                                        final note = visibleNotes[index];
+                                        final color = noteColor(note.type);
+
+                                        return Container(
+                                          margin: const EdgeInsets.only(
+                                            bottom: 11,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: panel.withOpacity(.9),
+                                            borderRadius:
+                                                BorderRadius.circular(17),
+                                            border: Border.all(
+                                              color: color.withOpacity(.4),
+                                            ),
+                                          ),
+                                          child: ListTile(
+                                            onTap: () => openNote(note),
+                                            leading: Icon(
+                                              noteIcon(note.type),
+                                              color: color,
+                                              size: 29,
+                                            ),
+                                            title: Text(
+                                              note.title.isEmpty
+                                                  ? 'بدون عنوان'
+                                                  : note.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            subtitle: Text(
+                                              note.body,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            trailing:
+                                                PopupMenuButton<String>(
+                                              onSelected: (value) async {
+                                                if (value == 'favorite') {
+                                                  await upsert(note.copy(
+                                                    favorite: !note.favorite,
+                                                  ));
+                                                }
+
+                                                if (value == 'delete') {
+                                                  setState(() {
+                                                    notes.removeWhere(
+                                                      (n) => n.id == note.id,
+                                                    );
+                                                  });
+                                                  await saveAll();
+                                                }
+                                              },
+                                              itemBuilder: (_) => [
+                                                PopupMenuItem(
+                                                  value: 'favorite',
+                                                  child: Text(
+                                                    note.favorite
+                                                        ? 'إزالة من المفضلة'
+                                                        : 'إضافة للمفضلة',
+                                                  ),
+                                                ),
+                                                const PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Text('حذف'),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         );
                                       },
                                     ),
@@ -573,17 +659,23 @@ jobs:
                     ),
                   ),
                 ),
+
                 floatingActionButton: SizedBox(
                   width: 66,
                   height: 66,
-                  child: GlowButton(
+                  child: NeonButton(
                     color: olive,
-                    onTap: _showAddMenu,
-                    radius: 20,
-                    child: const Icon(Icons.add_rounded, size: 36, color: Colors.white),
+                    onTap: showAddMenu,
+                    child: const Icon(
+                      Icons.add,
+                      size: 39,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+
+                floatingActionButtonLocation:
+                    FloatingActionButtonLocation.centerFloat,
               );
             }
           }
@@ -620,7 +712,7 @@ jobs:
                 animation: controller,
                 builder: (_, __) {
                   return ShaderMask(
-                    shaderCallback: (bounds) => LinearGradient(
+                    shaderCallback: (rect) => LinearGradient(
                       begin: Alignment(-1 + controller.value * 2, 0),
                       end: Alignment(1 + controller.value * 2, 0),
                       colors: const [
@@ -630,12 +722,12 @@ jobs:
                         olive,
                         turquoise,
                       ],
-                    ).createShader(bounds),
+                    ).createShader(rect),
                     child: const Text(
                       'مطور ميدو',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 17,
+                        fontSize: 18,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 2,
                       ),
@@ -646,25 +738,23 @@ jobs:
             }
           }
 
-          class GlowButton extends StatefulWidget {
-            final Widget child;
+          class NeonButton extends StatefulWidget {
             final Color color;
             final VoidCallback onTap;
-            final double radius;
+            final Widget child;
 
-            const GlowButton({
+            const NeonButton({
               super.key,
-              required this.child,
               required this.color,
               required this.onTap,
-              this.radius = 17,
+              required this.child,
             });
 
             @override
-            State<GlowButton> createState() => _GlowButtonState();
+            State<NeonButton> createState() => _NeonButtonState();
           }
 
-          class _GlowButtonState extends State<GlowButton> {
+          class _NeonButtonState extends State<NeonButton> {
             bool pressed = false;
 
             @override
@@ -672,26 +762,28 @@ jobs:
               return AnimatedScale(
                 scale: pressed ? .91 : 1,
                 duration: const Duration(milliseconds: 110),
-                curve: Curves.easeOut,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                  duration: const Duration(milliseconds: 150),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(widget.radius),
+                    borderRadius: BorderRadius.circular(16),
                     gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: pressed
-                          ? [widget.color.withOpacity(.55), widget.color]
-                          : [widget.color.withOpacity(.95), widget.color.withOpacity(.48)],
+                      colors: [
+                        widget.color.withOpacity(.98),
+                        widget.color.withOpacity(.48),
+                      ],
                     ),
                     border: Border.all(
-                      color: widget.color.withOpacity(pressed ? 1 : .8),
-                      width: pressed ? 2 : 1.2,
+                      color: widget.color.withOpacity(
+                        pressed ? 1 : .8,
+                      ),
+                      width: pressed ? 2 : 1,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: widget.color.withOpacity(pressed ? .72 : .38),
-                        blurRadius: pressed ? 30 : 17,
+                        color: widget.color.withOpacity(
+                          pressed ? .75 : .38,
+                        ),
+                        blurRadius: pressed ? 29 : 16,
                         spreadRadius: pressed ? 3 : 1,
                       ),
                     ],
@@ -699,10 +791,11 @@ jobs:
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(widget.radius),
-                      splashColor: Colors.white.withOpacity(.3),
-                      highlightColor: widget.color.withOpacity(.22),
-                      onHighlightChanged: (value) => setState(() => pressed = value),
+                      borderRadius: BorderRadius.circular(16),
+                      splashColor: Colors.white.withOpacity(.35),
+                      onHighlightChanged: (value) {
+                        setState(() => pressed = value);
+                      },
                       onTap: widget.onTap,
                       child: ClipPath(
                         clipper: CutCornerClipper(),
@@ -718,7 +811,7 @@ jobs:
           class CutCornerClipper extends CustomClipper<Path> {
             @override
             Path getClip(Size size) {
-              const cut = 11.0;
+              const cut = 10.0;
               return Path()
                 ..moveTo(cut, 0)
                 ..lineTo(size.width, 0)
@@ -730,17 +823,20 @@ jobs:
             }
 
             @override
-            bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+            bool shouldReclip(covariant CustomClipper<Path> oldClipper) {
+              return false;
+            }
           }
 
-          class _AddButton extends StatelessWidget {
+          class AddChoice extends StatelessWidget {
             final String title;
             final String subtitle;
             final IconData icon;
             final Color color;
             final VoidCallback onTap;
 
-            const _AddButton({
+            const AddChoice({
+              super.key,
               required this.title,
               required this.subtitle,
               required this.icon,
@@ -751,31 +847,46 @@ jobs:
             @override
             Widget build(BuildContext context) {
               return Padding(
-                padding: const EdgeInsets.only(bottom: 11),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 70,
-                  child: GlowButton(
+                  height: 68,
+                  child: NeonButton(
                     color: color,
                     onTap: onTap,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 17),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
-                          Icon(icon, color: Colors.white, size: 27),
-                          const SizedBox(width: 15),
+                          Icon(icon, size: 27, color: Colors.white),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                const SizedBox(height: 3),
-                                Text(subtitle, style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(.7))),
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  subtitle,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white.withOpacity(.7),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.white70),
+                          const Icon(
+                            Icons.arrow_forward_ios,
+                            size: 14,
+                            color: Colors.white70,
+                          ),
                         ],
                       ),
                     ),
@@ -785,103 +896,9 @@ jobs:
             }
           }
 
-          class NoteTile extends StatelessWidget {
-            final Note note;
-            final VoidCallback onTap;
-            final VoidCallback onFavorite;
-            final VoidCallback onDelete;
-
-            const NoteTile({
-              super.key,
-              required this.note,
-              required this.onTap,
-              required this.onFavorite,
-              required this.onDelete,
-            });
-
-            Color get color {
-              switch (note.type) {
-                case 'image': return turquoise;
-                case 'audio': return purple;
-                case 'document': return gold;
-                case 'file': return orange;
-                default: return olive;
-              }
-            }
-
-            IconData get icon {
-              switch (note.type) {
-                case 'image': return Icons.image_rounded;
-                case 'audio': return Icons.audio_file_rounded;
-                case 'document': return Icons.description_rounded;
-                case 'file': return Icons.insert_drive_file_rounded;
-                default: return Icons.notes_rounded;
-              }
-            }
-
-            @override
-            Widget build(BuildContext context) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: panel.withOpacity(.86),
-                  borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: color.withOpacity(.35)),
-                  boxShadow: [
-                    BoxShadow(color: color.withOpacity(.08), blurRadius: 16),
-                  ],
-                ),
-                child: ListTile(
-                  onTap: onTap,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-                  leading: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(.15),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(icon, color: color),
-                  ),
-                  title: Text(
-                    note.title.isEmpty ? 'بدون عنوان' : note.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    note.type == 'text'
-                        ? note.body
-                        : note.body.isEmpty ? note.type : note.body,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withOpacity(.5), fontSize: 12),
-                  ),
-                  trailing: PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, color: Colors.white70),
-                    color: panel,
-                    onSelected: (value) {
-                      if (value == 'favorite') onFavorite();
-                      if (value == 'delete') onDelete();
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'favorite',
-                        child: Text(note.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Text('حذف'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-          }
-
           class NoteEditor extends StatefulWidget {
             final Note? note;
+
             const NoteEditor({super.key, this.note});
 
             @override
@@ -890,48 +907,69 @@ jobs:
 
           class _NoteEditorState extends State<NoteEditor>
               with WidgetsBindingObserver {
-            late final TextEditingController titleController;
-            late final TextEditingController bodyController;
-            Timer? debounce;
-            late Note current;
+            late TextEditingController titleController;
+            late TextEditingController bodyController;
+            late FocusNode bodyFocus;
+            late Note note;
+
+            Timer? timer;
             bool saving = false;
 
             @override
             void initState() {
               super.initState();
               WidgetsBinding.instance.addObserver(this);
-              current = widget.note ?? Note(
+
+              note = widget.note ?? Note(
                 id: DateTime.now().microsecondsSinceEpoch.toString(),
                 title: '',
                 body: '',
                 type: 'text',
-                createdAt: DateTime.now(),
+                created: DateTime.now(),
               );
-              titleController = TextEditingController(text: current.title);
-              bodyController = TextEditingController(text: current.body);
+
+              titleController = TextEditingController(text: note.title);
+              bodyController = TextEditingController(text: note.body);
+              bodyFocus = FocusNode();
+
               if (widget.note == null) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) FocusScope.of(context).requestFocus(FocusNode());
+                  if (mounted) bodyFocus.requestFocus();
                 });
               }
             }
 
-            Note get edited => current.copyWith(
+            Note get current => note.copy(
               title: titleController.text,
               body: bodyController.text,
             );
 
             void changed() {
-              debounce?.cancel();
-              debounce = Timer(const Duration(milliseconds: 650), save);
+              timer?.cancel();
+              timer = Timer(
+                const Duration(milliseconds: 700),
+                saveToDisk,
+              );
             }
 
-            Future<void> save() async {
+            Future<void> saveToDisk() async {
               if (saving) return;
               saving = true;
+
               try {
-                current = edited;
-                if (mounted) setState(() {});
+                note = current;
+                final all = await NoteStore.load();
+                final index = all.indexWhere((n) => n.id == note.id);
+
+                if (index == -1) {
+                  all.insert(0, note);
+                } else {
+                  all[index] = note;
+                }
+
+                await NoteStore.save(all);
+              } catch (e) {
+                debugPrint('Autosave error: $e');
               } finally {
                 saving = false;
               }
@@ -942,35 +980,39 @@ jobs:
               if (state == AppLifecycleState.inactive ||
                   state == AppLifecycleState.paused ||
                   state == AppLifecycleState.detached) {
-                debounce?.cancel();
-                save();
+                timer?.cancel();
+                saveToDisk();
+              }
+            }
+
+            Future<void> finish() async {
+              timer?.cancel();
+              await saveToDisk();
+
+              if (mounted) {
+                Navigator.pop(context, current);
               }
             }
 
             @override
             void dispose() {
-              debounce?.cancel();
+              timer?.cancel();
               WidgetsBinding.instance.removeObserver(this);
               titleController.dispose();
               bodyController.dispose();
+              bodyFocus.dispose();
               super.dispose();
-            }
-
-            void finish() {
-              debounce?.cancel();
-              current = edited;
-              Navigator.pop(context, current);
             }
 
             @override
             Widget build(BuildContext context) {
               return Scaffold(
-                body: StarfieldBackground(
+                body: SpaceBackground(
                   child: SafeArea(
                     child: Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(14),
                           child: Row(
                             children: [
                               IconButton(
@@ -979,45 +1021,61 @@ jobs:
                               ),
                               const Expanded(
                                 child: Text(
-                                  'ملاحظة جديدة',
+                                  'محرر الملاحظات',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                               IconButton(
                                 onPressed: finish,
-                                icon: const Icon(Icons.check_circle, color: olive),
+                                icon: const Icon(
+                                  Icons.check_circle,
+                                  color: olive,
+                                ),
                               ),
                             ],
                           ),
                         ),
+
                         Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 22),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                            ),
                             child: Column(
                               children: [
                                 TextField(
                                   controller: titleController,
                                   onChanged: (_) => changed(),
-                                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
-                                  decoration: InputDecoration(
+                                  style: const TextStyle(
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  decoration: const InputDecoration(
                                     hintText: 'العنوان...',
-                                    hintStyle: TextStyle(color: Colors.white.withOpacity(.3)),
                                     border: InputBorder.none,
                                   ),
                                 ),
+
                                 const Divider(color: Colors.white12),
+
                                 Expanded(
                                   child: TextField(
                                     controller: bodyController,
+                                    focusNode: bodyFocus,
                                     onChanged: (_) => changed(),
                                     maxLines: null,
                                     expands: true,
                                     textAlignVertical: TextAlignVertical.top,
-                                    style: const TextStyle(fontSize: 17, height: 1.7),
-                                    decoration: InputDecoration(
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      height: 1.7,
+                                    ),
+                                    decoration: const InputDecoration(
                                       hintText: 'اكتب أفكارك هنا...',
-                                      hintStyle: TextStyle(color: Colors.white.withOpacity(.3)),
                                       border: InputBorder.none,
                                     ),
                                   ),
@@ -1026,17 +1084,21 @@ jobs:
                             ),
                           ),
                         ),
+
                         Padding(
                           padding: const EdgeInsets.all(18),
                           child: SizedBox(
-                            width: double.infinity,
                             height: 54,
-                            child: GlowButton(
+                            width: double.infinity,
+                            child: NeonButton(
                               color: olive,
                               onTap: finish,
                               child: const Text(
                                 'حفظ الملاحظة',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
@@ -1051,6 +1113,7 @@ jobs:
 
           class ImageViewer extends StatelessWidget {
             final String path;
+
             const ImageViewer({super.key, required this.path});
 
             @override
@@ -1060,7 +1123,10 @@ jobs:
                 appBar: AppBar(backgroundColor: Colors.black),
                 body: Center(
                   child: InteractiveViewer(
-                    child: Image.file(File(path), fit: BoxFit.contain),
+                    child: Image.file(
+                      File(path),
+                      fit: BoxFit.contain,
+                    ),
                   ),
                 ),
               );
@@ -1070,7 +1136,12 @@ jobs:
           class AudioViewer extends StatefulWidget {
             final String path;
             final String title;
-            const AudioViewer({super.key, required this.path, required this.title});
+
+            const AudioViewer({
+              super.key,
+              required this.path,
+              required this.title,
+            });
 
             @override
             State<AudioViewer> createState() => _AudioViewerState();
@@ -1078,6 +1149,7 @@ jobs:
 
           class _AudioViewerState extends State<AudioViewer> {
             final AudioPlayer player = AudioPlayer();
+
             bool playing = false;
             Duration position = Duration.zero;
             Duration duration = Duration.zero;
@@ -1085,21 +1157,24 @@ jobs:
             @override
             void initState() {
               super.initState();
-              player.onPositionChanged.listen((v) {
-                if (mounted) setState(() => position = v);
+
+              player.onPositionChanged.listen((value) {
+                if (mounted) setState(() => position = value);
               });
-              player.onDurationChanged.listen((v) {
-                if (mounted) setState(() => duration = v);
+
+              player.onDurationChanged.listen((value) {
+                if (mounted) setState(() => duration = value);
               });
+
               player.onPlayerComplete.listen((_) {
                 if (mounted) setState(() => playing = false);
               });
             }
 
-            String format(Duration d) {
-              final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-              final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-              return '$minutes:$seconds';
+            String formatTime(Duration d) {
+              final m = d.inMinutes.toString().padLeft(2, '0');
+              final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+              return '$m:$s';
             }
 
             @override
@@ -1110,14 +1185,17 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
-              final max = duration.inMilliseconds.toDouble();
-              final value = position.inMilliseconds.toDouble().clamp(0, max > 0 ? max : 1);
+              final maxValue = duration.inMilliseconds.toDouble();
+              final sliderValue = position.inMilliseconds
+                  .toDouble()
+                  .clamp(0.0, maxValue > 0 ? maxValue : 1.0)
+                  .toDouble();
 
               return Scaffold(
-                body: StarfieldBackground(
+                body: SpaceBackground(
                   child: SafeArea(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(22),
                       child: Column(
                         children: [
                           Row(
@@ -1126,38 +1204,55 @@ jobs:
                                 onPressed: () => Navigator.pop(context),
                                 icon: const Icon(Icons.arrow_back),
                               ),
-                              const Text('مشغل الصوت', style: TextStyle(fontSize: 18)),
+                              const Text('مشغل الصوت'),
                             ],
                           ),
+
                           const Spacer(),
-                          Icon(Icons.graphic_eq_rounded, size: 110, color: purple),
-                          const SizedBox(height: 25),
+
+                          const Icon(
+                            Icons.graphic_eq,
+                            size: 110,
+                            color: purple,
+                          ),
+
+                          const SizedBox(height: 20),
+
                           Text(
                             widget.title,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                          const SizedBox(height: 28),
+
                           Slider(
-                            value: value,
-                            max: max > 0 ? max : 1,
+                            value: sliderValue,
+                            max: maxValue > 0 ? maxValue : 1,
                             activeColor: purple,
-                            onChanged: (v) => player.seek(Duration(milliseconds: v.toInt())),
+                            onChanged: (value) {
+                              player.seek(
+                                Duration(milliseconds: value.toInt()),
+                              );
+                            },
                           ),
+
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(format(position)),
-                              Text(format(duration)),
+                              Text(formatTime(position)),
+                              Text(formatTime(duration)),
                             ],
                           ),
+
                           const SizedBox(height: 20),
+
                           SizedBox(
                             width: 76,
                             height: 76,
-                            child: GlowButton(
+                            child: NeonButton(
                               color: purple,
-                              radius: 24,
                               onTap: () async {
                                 try {
                                   if (playing) {
@@ -1165,26 +1260,32 @@ jobs:
                                     setState(() => playing = false);
                                   } else {
                                     if (position == Duration.zero) {
-                                      await player.play(DeviceFileSource(widget.path));
+                                      await player.play(
+                                        DeviceFileSource(widget.path),
+                                      );
                                     } else {
                                       await player.resume();
                                     }
                                     setState(() => playing = true);
                                   }
                                 } catch (e) {
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('تعذر تشغيل الصوت: $e')),
-                                    );
-                                  }
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('تعذر تشغيل الصوت: $e'),
+                                    ),
+                                  );
                                 }
                               },
                               child: Icon(
-                                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                playing
+                                    ? Icons.pause
+                                    : Icons.play_arrow,
                                 size: 42,
                               ),
                             ),
                           ),
+
                           const Spacer(),
                         ],
                       ),
@@ -1195,24 +1296,26 @@ jobs:
             }
           }
 
-          class StarfieldBackground extends StatefulWidget {
+          class SpaceBackground extends StatefulWidget {
             final Widget child;
-            const StarfieldBackground({super.key, required this.child});
+
+            const SpaceBackground({super.key, required this.child});
 
             @override
-            State<StarfieldBackground> createState() => _StarfieldBackgroundState();
+            State<SpaceBackground> createState() => _SpaceBackgroundState();
           }
 
-          class _StarfieldBackgroundState extends State<StarfieldBackground>
+          class _SpaceBackgroundState extends State<SpaceBackground>
               with SingleTickerProviderStateMixin {
             late final AnimationController controller;
 
             @override
             void initState() {
               super.initState();
+
               controller = AnimationController(
                 vsync: this,
-                duration: const Duration(seconds: 24),
+                duration: const Duration(seconds: 22),
               )..repeat();
             }
 
@@ -1230,36 +1333,40 @@ jobs:
                   const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: RadialGradient(
-                        center: Alignment(-.65, -.65),
+                        center: Alignment(-.65, -.7),
                         radius: 1.25,
                         colors: [
-                          Color(0xFF17264A),
+                          Color(0xFF1A2A50),
                           Color(0xFF0A1128),
                           bg,
                         ],
                       ),
                     ),
                   ),
+
                   AnimatedBuilder(
                     animation: controller,
-                    builder: (_, __) => CustomPaint(
-                      painter: StarPainter(controller.value),
-                    ),
+                    builder: (_, __) {
+                      return CustomPaint(
+                        painter: StarPainter(controller.value),
+                      );
+                    },
                   ),
+
                   Positioned(
                     top: 130,
-                    right: -90,
+                    right: -80,
                     child: IgnorePointer(
                       child: Container(
-                        width: 230,
-                        height: 230,
+                        width: 220,
+                        height: 220,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: purple.withOpacity(.045),
+                          color: purple.withOpacity(.04),
                           boxShadow: [
                             BoxShadow(
-                              color: purple.withOpacity(.10),
-                              blurRadius: 100,
+                              color: purple.withOpacity(.09),
+                              blurRadius: 95,
                               spreadRadius: 30,
                             ),
                           ],
@@ -1267,6 +1374,7 @@ jobs:
                       ),
                     ),
                   ),
+
                   widget.child,
                 ],
               );
@@ -1275,41 +1383,87 @@ jobs:
 
           class StarPainter extends CustomPainter {
             final double phase;
+
             StarPainter(this.phase);
 
-            static final List<Offset> stars = List.generate(100, (i) {
-              final random = Random(i * 17 + 9);
-              return Offset(random.nextDouble(), random.nextDouble());
+            static final points = List.generate(110, (i) {
+              final random = Random(i * 31 + 7);
+              return Offset(
+                random.nextDouble(),
+                random.nextDouble(),
+              );
             });
 
             @override
             void paint(Canvas canvas, Size size) {
-              for (var i = 0; i < stars.length; i++) {
-                final point = stars[i];
-                final wave = (sin(phase * pi * 2 + i) + 1) / 2;
+              for (var i = 0; i < points.length; i++) {
+                final twinkle = (sin(phase * pi * 2 + i) + 1) / 2;
+
                 final paint = Paint()
-                  ..color = Colors.white.withOpacity(.15 + wave * .65);
-                final radius = i % 9 == 0 ? 1.7 : .8;
+                  ..color = Colors.white.withOpacity(
+                    .15 + twinkle * .65,
+                  );
+
                 canvas.drawCircle(
-                  Offset(point.dx * size.width, point.dy * size.height),
-                  radius,
+                  Offset(
+                    points[i].dx * size.width,
+                    points[i].dy * size.height,
+                  ),
+                  i % 9 == 0 ? 1.6 : .75,
                   paint,
                 );
               }
             }
 
             @override
-            bool shouldRepaint(covariant StarPainter oldDelegate) =>
-                oldDelegate.phase != phase;
+            bool shouldRepaint(covariant StarPainter oldDelegate) {
+              return oldDelegate.phase != phase;
+            }
           }
-          EOF
+          DART
 
-      - name: Configure Android app
+      - name: Configure Android icon and app name
+        working-directory: app
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          text = re.sub(
+              r'android:label="[^"]*"',
+              'android:label="JESSI NOTES"',
+              text,
+              count=1
+          )
+          manifest.write_text(text)
+
+          gradle = Path("android/app/build.gradle")
+          if gradle.exists():
+              content = gradle.read_text()
+              content = re.sub(
+                  r'minSdkVersion\s+\d+',
+                  'minSdkVersion 23',
+                  content
+              )
+              gradle.write_text(content)
+
+          gradle_kts = Path("android/app/build.gradle.kts")
+          if gradle_kts.exists():
+              content = gradle_kts.read_text()
+              content = re.sub(
+                  r'minSdk\s*=\s*\d+',
+                  'minSdk = 23',
+                  content
+              )
+              gradle_kts.write_text(content)
+          PY
+
           mkdir -p android/app/src/main/res/drawable
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26
 
-          cat > android/app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          cat > android/app/src/main/res/drawable/jessi_foreground.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
               android:height="108dp"
@@ -1336,59 +1490,52 @@ jobs:
           </vector>
           EOF
 
-          cat > android/app/src/main/res/drawable/ic_launcher_background.xml <<'EOF'
+          cat > android/app/src/main/res/drawable/jessi_background.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#D71920" android:pathData="M0,0h108v108h-108z"/>
+              <path
+                  android:fillColor="#D71920"
+                  android:pathData="M0,0h108v108h-108z"/>
           </vector>
           EOF
 
           cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ic_launcher_background"/>
-              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+              <background android:drawable="@drawable/jessi_background"/>
+              <foreground android:drawable="@drawable/jessi_foreground"/>
           </adaptive-icon>
           EOF
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/jessi_background"/>
+              <foreground android:drawable="@drawable/jessi_foreground"/>
+          </adaptive-icon>
+          EOF
 
-          gradle = Path("android/app/build.gradle")
-          if gradle.exists():
-              s = gradle.read_text()
-              s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', s)
-              s = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 35', s)
-              s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 35', s)
-              gradle.write_text(s)
-
-          gradle_kts = Path("android/app/build.gradle.kts")
-          if gradle_kts.exists():
-              s = gradle_kts.read_text()
-              s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', s)
-              s = re.sub(r'targetSdk\s*=\s*\d+', 'targetSdk = 35', s)
-              s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 35', s)
-              gradle_kts.write_text(s)
-          PY
-
-      - name: Install packages
+      - name: Get packages
+        working-directory: app
         run: flutter pub get
 
-      - name: Check Dart code
-        run: dart format --output=none --set-exit-if-changed lib
+      - name: Format Dart
+        working-directory: app
+        run: dart format lib
 
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Analyze code
+        working-directory: app
+        run: flutter analyze
 
-      - name: Build release APK
+      - name: Build APK
+        working-directory: app
         run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: JESSI-NOTES-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
