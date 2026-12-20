@@ -209,27 +209,32 @@ class _HomeState extends State<HomeScreen> {
       List<String>? allowed;
       bool multi = false;
       String folder = 'other';
-      if (type == 'image') { ft = FileType.image; folder = 'images'; }
-      else if (type == 'audio') { ft = FileType.audio; folder = 'audio'; }
-      else if (type == 'doc') {
+      if (type == 'image') {
+        ft = FileType.image;
+        folder = 'images';
+      } else if (type == 'audio') {
+        ft = FileType.audio;
+        folder = 'audio';
+      } else if (type == 'doc') {
         ft = FileType.custom;
         allowed = ['pdf', 'doc', 'docx', 'txt', 'ppt', 'pptx', 'xls', 'xlsx'];
         folder = 'documents';
-      } else if (type == 'files') { multi = true; }
+      } else if (type == 'files') {
+        multi = true;
+      }
 
       List<PlatformFile> files = [];
       if (multi) {
-        final result = await FilePicker.platform.pickFiles(
+        files = await FilePicker.pickFiles(
           type: ft,
           allowedExtensions: allowed,
         );
-        if (result != null) files = result;
       } else {
-        final result = await FilePicker.platform.pickFile(
+        final PlatformFile? single = await FilePicker.pickFile(
           type: ft,
           allowedExtensions: allowed,
         );
-        if (result != null) files = [result];
+        if (single != null) files = [single];
       }
       if (files.isEmpty) return;
 
@@ -256,7 +261,9 @@ class _HomeState extends State<HomeScreen> {
       if (mounted) setState(() => notes = list);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e')),
+      );
     }
   }
 
