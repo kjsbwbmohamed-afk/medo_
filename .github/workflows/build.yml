@@ -26,12 +26,21 @@ jobs:
         run: |
           flutter create --platforms=android --org=com.jessi --project-name=jessi_notes app
           cd app
-          flutter pub add file_picker path_provider path open_filex audioplayers
+          flutter pub add "file_picker:^8.3.7" path_provider path open_filex audioplayers
           rm -f test/widget_test.dart
-      - name: Copy and patch Dart source
+      - name: Copy and clean Dart source
         run: |
           cp README.md app/lib/main.dart
-          python3 -c "from pathlib import Path; p=Path('app/lib/main.dart'); t=p.read_text(); t=t.replace('FilePicker.platform.pickFiles','FilePicker.pickFiles'); m=\"import 'dart:async';\"; i=t.find(m); j=t.find(m,i+len(m)) if i!=-1 else -1; p.write_text(t[:j] if j!=-1 else t)"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/lib/main.dart')
+          t = p.read_text(encoding='utf-8')
+          marker = "import 'dart:async';"
+          parts = t.split(marker)
+          if len(parts) > 2:
+              t = marker.join(parts[:2])
+          p.write_text(t, encoding='utf-8')
+          PY
       - name: Configure icon and manifest
         working-directory: app
         run: |
