@@ -29,7 +29,7 @@ jobs:
           flutter pub add file_picker path_provider path open_filex audioplayers
           rm -f test/widget_test.dart
       - name: Copy Dart source
-        run: cp main.dart app/lib/main.dart
+        run: cp README.md app/lib/main.dart
       - name: Configure icon and manifest
         working-directory: app
         run: |
