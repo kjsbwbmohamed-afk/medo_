@@ -216,12 +216,25 @@ class _HomeState extends State<HomeScreen> {
         allowed = ['pdf', 'doc', 'docx', 'txt', 'ppt', 'pptx', 'xls', 'xlsx'];
         folder = 'documents';
       } else if (type == 'files') { multi = true; }
-      final r = await FilePicker.platform.pickFiles(
-        type: ft, allowedExtensions: allowed, allowMultiple: multi,
-      );
-      if (r == null || r.files.isEmpty) return;
+
+      List<PlatformFile> files = [];
+      if (multi) {
+        final result = await FilePicker.platform.pickFiles(
+          type: ft,
+          allowedExtensions: allowed,
+        );
+        if (result != null) files = result;
+      } else {
+        final result = await FilePicker.platform.pickFile(
+          type: ft,
+          allowedExtensions: allowed,
+        );
+        if (result != null) files = [result];
+      }
+      if (files.isEmpty) return;
+
       final list = List<Note>.from(notes);
-      for (final f in r.files) {
+      for (final f in files) {
         if (f.path == null) continue;
         final rel = await importAttachment(f.path!, folder);
         final now = DateTime.now();
