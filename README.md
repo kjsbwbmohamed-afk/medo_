@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
@@ -92,16 +93,17 @@ class Note {
 }
 
 Future<List<Note>> loadAll() async {
-  try {
-    final f = await notesFile();
-    if (!await f.exists()) return [];
-    final raw = await f.readAsString();
-    if (raw.trim().isEmpty) return [];
-    final list = jsonDecode(raw) as List;
-    return list.map((e) => Note.fromJ(Map<String, dynamic>.from(e as Map))).toList();
-  } catch (_) {
-    return [];
+  final f = await notesFile();
+  for (final c in [f, File('${f.path}.bak')]) {
+    try {
+      if (!await c.exists()) continue;
+      final raw = await c.readAsString();
+      if (raw.trim().isEmpty) continue;
+      final list = jsonDecode(raw) as List;
+      return list.map((e) => Note.fromJ(Map<String, dynamic>.from(e as Map))).toList();
+    } catch (_) { continue; }
   }
+  return [];
 }
 
 Future<void> saveAll(List<Note> notes) async {
@@ -219,36 +221,33 @@ class _HomeState extends State<HomeScreen> {
         ft = FileType.custom;
         allowed = ['pdf', 'doc', 'docx', 'txt', 'ppt', 'pptx', 'xls', 'xlsx'];
         folder = 'documents';
+        multi = true;
       } else if (type == 'files') {
         multi = true;
       }
 
       List<PlatformFile> files = [];
       if (multi) {
-        files = await FilePicker.pickFiles(
-          type: ft,
-          allowedExtensions: allowed,
-        );
+        files = await FilePicker.pickFiles(type: ft, allowedExtensions: allowed);
       } else {
-        final PlatformFile? single = await FilePicker.pickFile(
-          type: ft,
-          allowedExtensions: allowed,
-        );
+        final PlatformFile? single = await FilePicker.pickFile(type: ft);
         if (single != null) files = [single];
       }
       if (files.isEmpty) return;
 
+      final failCount = files.where((f) => f.path == null).length;
       final list = List<Note>.from(notes);
       for (final f in files) {
         if (f.path == null) continue;
         final rel = await importAttachment(f.path!, folder);
         final now = DateTime.now();
         final sz = await File(f.path!).length();
+        final storedType = type == 'doc' ? 'document' : type == 'files' ? 'file' : type;
         list.insert(0, Note(
           id: '${now.microsecondsSinceEpoch}_${f.name.hashCode}',
           title: p.basenameWithoutExtension(f.name),
           body: f.name,
-          type: type,
+          type: storedType,
           path: rel,
           ext: p.extension(f.name).replaceFirst('.', '').toLowerCase(),
           orig: f.name,
@@ -258,7 +257,14 @@ class _HomeState extends State<HomeScreen> {
         ));
       }
       await saveAll(list);
-      if (mounted) setState(() => notes = list);
+      if (mounted) {
+        setState(() => notes = list);
+        if (failCount > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$failCount ملف لم يتم استيراده')),
+          );
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -394,20 +400,9 @@ class _HomeState extends State<HomeScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               const AnimatedBrand(),
-              const SizedBox(height: 18),
-              Text(
-                'مرحبا جيسي',
-                style: TextStyle(
-                  fontSize: 30, fontWeight: FontWeight.w900, color: kWhite,
-                  shadows: [
-                    Shadow(color: fade(kCyan, 0.7), blurRadius: 18),
-                    Shadow(color: fade(kPurple, 0.4), blurRadius: 12),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text('مساحتك الخاصة للأفكار', style: TextStyle(color: fade(kWhite, 0.55), fontSize: 13)),
               const SizedBox(height: 14),
               Padding(
@@ -542,29 +537,78 @@ class AnimatedBrand extends StatefulWidget {
 }
 
 class _AnimatedBrandState extends State<AnimatedBrand> with SingleTickerProviderStateMixin {
-  late final AnimationController ctrl;
+  late final AnimationController _ctrl;
   @override
   void initState() {
     super.initState();
-    ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 5))..repeat();
   }
   @override
-  void dispose() { ctrl.dispose(); super.dispose(); }
+  void dispose() { _ctrl.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: ctrl,
-    builder: (_, __) => ShaderMask(
-      shaderCallback: (r) => LinearGradient(
-        begin: Alignment(-1 + ctrl.value * 2, 0),
-        end: Alignment(1 + ctrl.value * 2, 0),
-        colors: const [kCyan, kPurple, kGreen, kGold, kRed, kCyan],
-      ).createShader(r),
-      child: const Text(
-        'مطور ميدو',
-        style: TextStyle(color: kWhite, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 2),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) {
+        final t = _ctrl.value;
+        final bob = sin(t * pi * 2) * 5;
+        final swap = (sin(t * pi * 2) + 1) / 2;
+        final paletteA = [kCyan, kPurple, kGreen, kGold];
+        final paletteB = [kGold, kOrange, kRed, kCyan];
+        final jessiColors = List.generate(paletteA.length, (i) => Color.lerp(paletteA[i], paletteB[i], swap)!);
+        final midoColors = List.generate(paletteB.length, (i) => Color.lerp(paletteB[i], paletteA[i], swap)!);
+        return Column(
+          children: [
+            Transform.translate(
+              offset: Offset(0, bob),
+              child: ShaderMask(
+                shaderCallback: (r) => LinearGradient(
+                  begin: Alignment(-1 + t * 2, 0),
+                  end: Alignment(1 + t * 2, 0),
+                  colors: jessiColors,
+                ).createShader(r),
+                child: const Text(
+                  'جيسي',
+                  style: TextStyle(
+                    color: kWhite,
+                    fontSize: 44,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 4,
+                    shadows: [Shadow(color: kCyan, blurRadius: 20)],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Transform.translate(
+              offset: Offset(0, -bob * 0.6),
+              child: ShaderMask(
+                shaderCallback: (r) => LinearGradient(
+                  begin: Alignment(1 - t * 2, 0),
+                  end: Alignment(-1 - t * 2, 0),
+                  colors: midoColors,
+                ).createShader(r),
+                child: const Text(
+                  'مطور ميدو',
+                  style: TextStyle(
+                    color: kWhite,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Star3D {
+  double x, y, z;
+  _Star3D(this.x, this.y, this.z);
 }
 
 class SpaceBg extends StatefulWidget {
@@ -574,57 +618,226 @@ class SpaceBg extends StatefulWidget {
   State<SpaceBg> createState() => _SpaceBgState();
 }
 
-class _SpaceBgState extends State<SpaceBg> with SingleTickerProviderStateMixin {
-  late final AnimationController ctrl;
-  static final pts = List.generate(90, (i) {
-    final r = Random(i * 31 + 7);
-    return Offset(r.nextDouble(), r.nextDouble());
-  });
+class _SpaceBgState extends State<SpaceBg> with TickerProviderStateMixin {
+  late final Ticker _ticker;
+  late final AnimationController _holeCtrl;
+  final List<_Star3D> _stars = [];
+  final ValueNotifier<int> _repaint = ValueNotifier(0);
+  Offset? _touch;
+  Duration _lastTick = Duration.zero;
+  final Random _rnd = Random(42);
+  Size _size = Size.zero;
+
   @override
   void initState() {
     super.initState();
-    ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 22))..repeat();
+    for (var i = 0; i < 180; i++) {
+      _stars.add(_Star3D(
+        _rnd.nextDouble() * 5 - 2.5,
+        _rnd.nextDouble() * 5 - 2.5,
+        0.1 + _rnd.nextDouble() * 1.9,
+      ));
+    }
+    _holeCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 12))..repeat();
+    _ticker = createTicker(_onTick)..start();
   }
-  @override
-  void dispose() { ctrl.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-0.5, -0.6),
-            radius: 1.4,
-            colors: [Color(0xFF111C3C), kBg, Color(0xFF000000)],
-          ),
-        ),
-      ),
-      AnimatedBuilder(
-        animation: ctrl,
-        builder: (_, __) => CustomPaint(painter: _StarPaint(ctrl.value)),
-      ),
-      widget.child,
-    ],
-  );
-}
 
-class _StarPaint extends CustomPainter {
-  final double phase;
-  _StarPaint(this.phase);
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (var i = 0; i < _SpaceBgState.pts.length; i++) {
-      final s = _SpaceBgState.pts[i];
-      final tw = (sin(phase * pi * 2 + i * 0.7) + 1) / 2;
-      final y = (s.dy + phase * 0.04 * (0.5 + (i % 3) * 0.3)) % 1.0;
-      final alpha = (0.25 + tw * 0.7).clamp(0.05, 1.0);
-      final paint = Paint()..color = fade(kWhite, alpha);
-      canvas.drawCircle(Offset(s.dx * size.width, y * size.height), i % 9 == 0 ? 1.6 : 0.8, paint);
+  void _onTick(Duration elapsed) {
+    final dt = ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.0, 0.08);
+    _lastTick = elapsed;
+    _updateStars(dt);
+    _repaint.value++;
+  }
+
+  void _updateStars(double dt) {
+    if (dt <= 0 || _size.width <= 0) return;
+    final fov = _size.shortestSide * 0.9;
+    final cx = _size.width / 2;
+    final cy = _size.height / 2;
+    Offset? touchWorld;
+    if (_touch != null) {
+      touchWorld = Offset(
+        (_touch!.dx - cx) / fov * 1.5,
+        (_touch!.dy - cy) / fov * 1.5,
+      );
+    }
+    for (final s in _stars) {
+      s.z -= dt * 0.55;
+      if (touchWorld != null && s.z > 0.15) {
+        final sx = s.x / s.z;
+        final sy = s.y / s.z;
+        final dx = touchWorld.dx - sx;
+        final dy = touchWorld.dy - sy;
+        final d2 = dx * dx + dy * dy;
+        if (d2 < 0.5) {
+          final strength = (0.5 - d2) * 4.0;
+          s.x += dx * strength * dt;
+          s.y += dy * strength * dt;
+        }
+      }
+      if (s.z < 0.08) {
+        s.z = 2.0;
+        s.x = _rnd.nextDouble() * 5 - 2.5;
+        s.y = _rnd.nextDouble() * 5 - 2.5;
+      }
     }
   }
+
   @override
-  bool shouldRepaint(covariant _StarPaint old) => old.phase != phase;
+  void dispose() {
+    _ticker.dispose();
+    _holeCtrl.dispose();
+    _repaint.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        _size = Size(constraints.maxWidth, constraints.maxHeight);
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (e) => _touch = e.localPosition,
+          onPointerMove: (e) => _touch = e.localPosition,
+          onPointerUp: (_) => _touch = null,
+          onPointerCancel: (_) => _touch = null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(0, 0),
+                    radius: 1.5,
+                    colors: [Color(0xFF0A1230), kBg, Color(0xFF000000)],
+                  ),
+                ),
+              ),
+              ValueListenableBuilder<int>(
+                valueListenable: _repaint,
+                builder: (_, __, ___) => CustomPaint(
+                  painter: _SpacePainter(
+                    stars: _stars,
+                    holePhase: _holeCtrl.value,
+                  ),
+                ),
+              ),
+              widget.child,
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpacePainter extends CustomPainter {
+  final List<_Star3D> stars;
+  final double holePhase;
+  _SpacePainter({required this.stars, required this.holePhase});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _paintNebula(canvas, size);
+    for (final s in stars) {
+      if (s.z > 1.0) _paintStar(canvas, size, s);
+    }
+    _paintBlackHole(canvas, size);
+    for (final s in stars) {
+      if (s.z <= 1.0) _paintStar(canvas, size, s);
+    }
+  }
+
+  void _paintNebula(Canvas canvas, Size size) {
+    _paintGlow(canvas, Offset(size.width * 0.25, size.height * 0.25), size.width * 0.55, kPurple, 0.14);
+    _paintGlow(canvas, Offset(size.width * 0.8, size.height * 0.55), size.width * 0.5, kCyan, 0.11);
+    _paintGlow(canvas, Offset(size.width * 0.5, size.height * 0.15), size.width * 0.4, kGold, 0.07);
+  }
+
+  void _paintGlow(Canvas canvas, Offset center, double radius, Color color, double opacity) {
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [fade(color, opacity), fade(color, 0.0)],
+        stops: const [0.0, 1.0],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint);
+  }
+
+  void _paintStar(Canvas canvas, Size size, _Star3D s) {
+    if (s.z <= 0.05) return;
+    final fov = size.shortestSide * 0.9;
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final scale = 1.0 / s.z;
+    final sx = cx + s.x * fov * scale;
+    final sy = cy + s.y * fov * scale;
+    if (sx < -30 || sx > size.width + 30 || sy < -30 || sy > size.height + 30) return;
+    final closeness = (1.0 - s.z / 2.0).clamp(0.0, 1.0).toDouble();
+    final radius = 0.7 + closeness * 3.2;
+    final alpha = 0.25 + closeness * 0.75;
+    final paint = Paint()..color = fade(kWhite, alpha);
+    canvas.drawCircle(Offset(sx, sy), radius, paint);
+    if (s.z < 0.5) {
+      final glowPaint = Paint()
+        ..color = fade(kCyan, alpha * 0.4)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      canvas.drawCircle(Offset(sx, sy), radius * 2.2, glowPaint);
+    }
+  }
+
+  void _paintBlackHole(Canvas canvas, Size size) {
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.38;
+    final baseR = size.shortestSide * 0.09;
+
+    final ringR = baseR * 2.2;
+    final ringRect = Rect.fromCircle(center: Offset(cx, cy), radius: ringR);
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = baseR * 0.5
+      ..shader = SweepGradient(
+        transform: GradientRotation(holePhase * pi * 2),
+        colors: [fade(kCyan, 0.0), fade(kCyan, 0.6), fade(kPurple, 0.7), fade(kGold, 0.5), fade(kCyan, 0.0)],
+        stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
+      ).createShader(ringRect)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, baseR * 0.3);
+    canvas.drawArc(ringRect, 0, pi * 2, false, ringPaint);
+
+    final innerR = baseR * 1.5;
+    final innerRect = Rect.fromCircle(center: Offset(cx, cy), radius: innerR);
+    final innerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = baseR * 0.15
+      ..shader = SweepGradient(
+        transform: GradientRotation(-holePhase * pi * 4),
+        colors: [fade(kWhite, 0.8), fade(kGold, 0.9), fade(kCyan, 0.6), fade(kWhite, 0.8)],
+      ).createShader(innerRect)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, baseR * 0.1);
+    canvas.drawArc(innerRect, 0, pi * 2, false, innerPaint);
+
+    final corePaint = Paint()
+      ..shader = RadialGradient(
+        colors: [Colors.black, Colors.black, fade(Colors.black, 0.0)],
+        stops: const [0.0, 0.6, 1.0],
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: baseR));
+    canvas.drawCircle(Offset(cx, cy), baseR, corePaint);
+
+    for (var i = 0; i < 8; i++) {
+      final angle = holePhase * pi * 2 + i * (pi * 2 / 8);
+      final dist = baseR * (1.8 + 0.2 * sin(angle * 2 + i));
+      final px = cx + cos(angle) * dist;
+      final py = cy + sin(angle) * dist;
+      final hue = (i * 45 + holePhase * 180) % 360;
+      final pColor = HSVColor.fromAHSV(1, hue, 0.7, 1).toColor();
+      final pPaint = Paint()..color = fade(pColor, 0.9);
+      canvas.drawCircle(Offset(px, py), baseR * 0.09, pPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpacePainter old) => true;
 }
 
 class NeonBtn extends StatefulWidget {
@@ -637,47 +850,62 @@ class NeonBtn extends StatefulWidget {
   State<NeonBtn> createState() => _NeonBtnState();
 }
 
-class _NeonBtnState extends State<NeonBtn> with SingleTickerProviderStateMixin {
+class _NeonBtnState extends State<NeonBtn> with TickerProviderStateMixin {
   bool _pressed = false;
-  late final AnimationController _ctrl;
+  late final AnimationController _pulseCtrl;
+  late final AnimationController _colorCtrl;
+
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 2));
-    if (widget.pulse) _ctrl.repeat(reverse: true);
+    _pulseCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 2));
+    _colorCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+    if (widget.pulse) _pulseCtrl.repeat(reverse: true);
   }
+
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _pulseCtrl.dispose();
+    _colorCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, child) => Transform.scale(
-        scale: (widget.pulse ? 1.0 + _ctrl.value * 0.04 : 1.0) * (_pressed ? 0.96 : 1.0),
-        child: child,
-      ),
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) { setState(() => _pressed = false); widget.onTap(); },
-        onTapCancel: () => setState(() => _pressed = false),
-        child: CustomPaint(
-          painter: _BtnPainter(widget.color, _pressed, _ctrl.value),
-          child: ClipPath(
-            clipper: _CutClipper(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              alignment: Alignment.center,
-              child: IconTheme(
-                data: const IconThemeData(color: kWhite),
-                child: DefaultTextStyle(
-                  style: const TextStyle(color: kWhite, fontWeight: FontWeight.bold, fontSize: 15),
-                  child: widget.child,
+      animation: Listenable.merge([_pulseCtrl, _colorCtrl]),
+      builder: (_, __) {
+        final t = _colorCtrl.value;
+        final baseHue = HSVColor.fromColor(widget.color).hue;
+        final shiftedHue = (baseHue + sin(t * pi * 2) * 40 + 360) % 360;
+        final dynamicColor = HSVColor.fromAHSV(1, shiftedHue, 0.72, 1).toColor();
+        final scale = (widget.pulse ? 1.0 + _pulseCtrl.value * 0.04 : 1.0) * (_pressed ? 0.94 : 1.0);
+        return Transform.scale(
+          scale: scale,
+          child: GestureDetector(
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) { setState(() => _pressed = false); widget.onTap(); },
+            onTapCancel: () => setState(() => _pressed = false),
+            child: CustomPaint(
+              painter: _BtnPainter(dynamicColor, _pressed, _pulseCtrl.value),
+              child: ClipPath(
+                clipper: _CutClipper(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  alignment: Alignment.center,
+                  child: IconTheme(
+                    data: const IconThemeData(color: kWhite),
+                    child: DefaultTextStyle(
+                      style: const TextStyle(color: kWhite, fontWeight: FontWeight.bold, fontSize: 15),
+                      child: widget.child,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -698,8 +926,9 @@ class _CutClipper extends CustomClipper<Path> {
 class _BtnPainter extends CustomPainter {
   final Color color;
   final bool pressed;
-  final double pulseVal;
-  _BtnPainter(this.color, this.pressed, this.pulseVal);
+  final double pulse;
+  _BtnPainter(this.color, this.pressed, this.pulse);
+
   Path _path(Size s) {
     const c = 10.0;
     return Path()
@@ -707,29 +936,42 @@ class _BtnPainter extends CustomPainter {
       ..lineTo(s.width, s.height - c)..lineTo(s.width - c, s.height)
       ..lineTo(0, s.height)..lineTo(0, c)..close();
   }
+
   @override
   void paint(Canvas canvas, Size size) {
     final path = _path(size);
     final rect = Offset.zero & size;
+    final baseHsv = HSVColor.fromColor(color);
+    final secondaryHue = (baseHsv.hue + 90) % 360;
+    final secondary = HSVColor.fromAHSV(1, secondaryHue, baseHsv.saturation, baseHsv.value).toColor();
+
     final glow = Paint()
-      ..color = fade(color, pressed ? 0.75 : (0.35 + pulseVal * 0.2))
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, pressed ? 18 : 10);
+      ..color = fade(color, pressed ? 0.85 : (0.35 + pulse * 0.25))
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, pressed ? 20 : 12);
     canvas.drawPath(path, glow);
+
     final fill = Paint()
       ..shader = LinearGradient(
-        begin: Alignment.topLeft, end: Alignment.bottomRight,
-        colors: [fade(color, 0.28), fade(kPanel, 0.9), fade(color, 0.12)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          fade(color, pressed ? 0.42 : 0.28),
+          fade(kPanel, 0.9),
+          fade(secondary, pressed ? 0.35 : 0.15),
+        ],
       ).createShader(rect);
     canvas.drawPath(path, fill);
+
+    final borderCol = Color.lerp(color, kWhite, pressed ? 0.6 : 0.2) ?? color;
     final border = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = pressed ? 2.2 : 1.5
-      ..color = fade(Color.lerp(color, kWhite, pressed ? 0.6 : 0.2)!, pressed ? 1.0 : 0.85);
+      ..strokeWidth = pressed ? 2.4 : 1.6
+      ..color = fade(borderCol, pressed ? 1.0 : 0.9);
     canvas.drawPath(path, border);
   }
+
   @override
-  bool shouldRepaint(covariant _BtnPainter old) =>
-    old.color != color || old.pressed != pressed || old.pulseVal != pulseVal;
+  bool shouldRepaint(covariant _BtnPainter old) => true;
 }
 
 class EditorScreen extends StatefulWidget {
@@ -786,7 +1028,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         if (target > _savedRev) _savedRev = target;
       });
       _chain = task.catchError((_) {});
-      try { await task; } catch (_) {
+      try {
+        await task;
+      } catch (_) {
         if (mounted) setState(() { _status = 'فشل الحفظ'; _statusColor = kRed; });
         return;
       }
@@ -807,6 +1051,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _closing = true;
     _rev++;
     await _flush();
+    if (_status == 'فشل الحفظ') {
+      _closing = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر الحفظ، حاول مرة أخرى')),
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     Navigator.pop(context, note.cp(t: titleCtrl.text, b: bodyCtrl.text));
   }
@@ -990,6 +1243,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   final player = AudioPlayer();
   late final AnimationController eq;
   bool playing = false;
+  bool _hasStarted = false;
   Duration pos = Duration.zero;
   Duration dur = Duration.zero;
   String? error;
@@ -1002,7 +1256,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
     player.onPositionChanged.listen((d) { if (mounted) setState(() => pos = d); });
     player.onDurationChanged.listen((d) { if (mounted) setState(() => dur = d); });
     player.onPlayerComplete.listen((_) {
-      if (mounted) setState(() { playing = false; pos = Duration.zero; });
+      if (mounted) setState(() { playing = false; pos = Duration.zero; _hasStarted = false; });
       eq.stop();
     });
   }
@@ -1015,13 +1269,14 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
         eq.stop();
         return;
       }
-      if (pos == Duration.zero) {
+      if (!_hasStarted) {
         final abs = await resolvePath(note.path);
         if (!File(abs).existsSync()) {
           if (mounted) setState(() => error = 'الملف غير موجود');
           return;
         }
         await player.play(DeviceFileSource(abs));
+        _hasStarted = true;
       } else {
         await player.resume();
       }
