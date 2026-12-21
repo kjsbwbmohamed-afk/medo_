@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -26,10 +26,26 @@ jobs:
         run: |
           flutter create --platforms=android --org=com.jessi --project-name=jessi_notes app
           cd app
-          flutter pub add "file_picker:^13.6.3" "path_provider:^2.1.5" "path:^1.9.1" "open_filex:^4.7.0" "audioplayers:^6.8.1"
+          flutter pub add "file_picker:^13.6.3" "path_provider:^2.1.5" "path:^1.9.1" "open_filex:^4.7.0" "audioplayers:^6.8.1" "image:^4.3.0" "record:^5.1.2" "video_player:^2.9.2" "flutter_tts:^4.2.0"
           rm -f test/widget_test.dart
-      - name: Copy Dart source
-        run: cp README.md app/lib/main.dart
+      - name: Split Dart source
+        run: |
+          python3 << 'PYEOF'
+          import re, os
+          content = open('README.md', encoding='utf-8').read()
+          pattern = r'<<<FILE:(.+?)>>>\n(.*?)\n<<<END>>>'
+          matches = re.findall(pattern, content, re.DOTALL)
+          if matches:
+              for path, code in matches:
+                  path = path.strip()
+                  full = f'app/lib/{path}'
+                  os.makedirs(os.path.dirname(full), exist_ok=True)
+                  open(full, 'w', encoding='utf-8').write(code.strip())
+              print(f"Split into {len(matches)} files")
+          else:
+              open('app/lib/main.dart', 'w', encoding='utf-8').write(content)
+              print("Single main.dart")
+          PYEOF
       - name: Configure icon and manifest
         working-directory: app
         run: |
