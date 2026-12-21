@@ -1,4 +1,4 @@
-name: Build JESSI NOTES APK
+name: Build JESSI APK
 
 on:
   push:
@@ -11,28 +11,32 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
       - name: Create project
         run: |
-          flutter create --platforms=android --org=com.jessi --project-name=jessi_notes app
+          flutter create --platforms=android --org=com.jessi --project-name=jessi app
           cd app
-          flutter pub add "file_picker:^13.6.3" "path_provider:^2.1.5" "path:^1.9.1" "open_filex:^4.7.0" "audioplayers:^6.8.1" "image:^4.3.0" "record:^5.1.2" "video_player:^2.9.2" "flutter_tts:^4.2.0"
+          flutter pub add "file_picker:^8.1.2" "path_provider:^2.1.4" "open_filex:^4.5.0" "audioplayers:^6.1.0" "image:^4.2.0" "record:^5.1.2" "video_player:^2.9.1" "flutter_tts:^4.0.2" "speech_to_text:^7.0.0"
           rm -f test/widget_test.dart
-      - name: Split Dart source
+
+      - name: Split README into lib files
         run: |
           python3 << 'PYEOF'
           import re, os
-          content = open('README.md', encoding='utf-8').read()
+          content = open('README.md', encoding='utf-8').read().replace('\r\n', '\n').lstrip('\ufeff')
           pattern = r'<<<FILE:(.+?)>>>\n(.*?)\n<<<END>>>'
           matches = re.findall(pattern, content, re.DOTALL)
           if matches:
@@ -40,31 +44,158 @@ jobs:
                   path = path.strip()
                   full = f'app/lib/{path}'
                   os.makedirs(os.path.dirname(full), exist_ok=True)
-                  open(full, 'w', encoding='utf-8').write(code.strip())
-              print(f"Split into {len(matches)} files")
+                  open(full, 'w', encoding='utf-8').write(code.strip() + '\n')
+              print(f"Split into {len(matches)} files: {[m[0].strip() for m in matches]}")
           else:
               open('app/lib/main.dart', 'w', encoding='utf-8').write(content)
               print("Single main.dart")
           PYEOF
-      - name: Configure icon and manifest
+
+      - name: Generate realistic 4K icon
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil fonts-dejavu-core
+          python3 << 'PYEOF'
+          from PIL import Image, ImageDraw, ImageFilter, ImageFont
+          import random, os, shutil
+
+          W = 1024
+          random.seed(42)
+          img = Image.new('RGBA', (W, W), (3, 4, 10, 255))
+          draw = ImageDraw.Draw(img)
+
+          # Nebula layers
+          for (cx_f, cy_f, rad_f, col, alpha) in [
+              (0.25, 0.25, 0.65, (168, 85, 247), 95),
+              (0.78, 0.30, 0.55, (34, 230, 255), 85),
+              (0.50, 0.55, 0.70, (255, 200, 87), 70),
+              (0.20, 0.78, 0.55, (255, 32, 42), 60),
+              (0.82, 0.80, 0.60, (43, 91, 255), 80),
+          ]:
+              layer = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+              ld = ImageDraw.Draw(layer)
+              cx, cy, rr = W * cx_f, W * cy_f, W * rad_f
+              for k in range(12):
+                  r2 = rr * (1 - k / 14)
+                  a2 = int(alpha * (k + 1) / 12)
+                  ld.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=col + (a2,))
+              layer = layer.filter(ImageFilter.GaussianBlur(radius=45))
+              img = Image.alpha_composite(img, layer)
+
+          draw = ImageDraw.Draw(img)
+
+          # Stars
+          for _ in range(420):
+              x, y = random.randint(0, W), random.randint(0, W)
+              s = random.uniform(0.6, 3.2)
+              a = random.randint(110, 255)
+              col = random.choice([(255,255,255),(191,216,255),(255,241,168),(255,176,102),(217,184,255)])
+              draw.ellipse([x-s, y-s, x+s, y+s], fill=col + (a,))
+
+          # Black hole / glowing ring
+          cx, cy = W // 2, int(W * 0.42)
+          halo = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+          hd = ImageDraw.Draw(halo)
+          for i in range(28, 0, -1):
+              rad = 240 - i * 5
+              a = int(130 * (i / 28))
+              hd.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=(255, 200, 87, a), width=12)
+          halo = halo.filter(ImageFilter.GaussianBlur(radius=22))
+          img = Image.alpha_composite(img, halo)
+          draw = ImageDraw.Draw(img)
+
+          # Accretion disk
+          disk = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+          dd = ImageDraw.Draw(disk)
+          for i in range(18):
+              rx = 230 + i * 9
+              ry = 70 + i * 3
+              col = [(255,200,87),(34,230,255),(255,255,255),(168,85,247),(255,32,42)][i % 5]
+              dd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=col + (90,), width=6)
+          disk = disk.filter(ImageFilter.GaussianBlur(radius=6))
+          img = Image.alpha_composite(img, disk)
+          draw = ImageDraw.Draw(img)
+
+          # Event horizon
+          draw.ellipse([cx - 120, cy - 120, cx + 120, cy + 120], fill=(2, 3, 8, 255))
+          draw.ellipse([cx - 123, cy - 123, cx + 123, cy + 123], outline=(255, 216, 120, 235), width=5)
+
+          # Golden 3D "J"
+          try:
+              font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 520)
+          except Exception:
+              font = ImageFont.load_default()
+          txt = 'J'
+          bbox = draw.textbbox((0, 0), txt, font=font)
+          tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+          tx = (W - tw) // 2
+          ty = int(W * 0.44)
+
+          glow = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+          gd = ImageDraw.Draw(glow)
+          gd.text((tx, ty), txt, font=font, fill=(255, 200, 87, 220))
+          glow = glow.filter(ImageFilter.GaussianBlur(radius=28))
+          img = Image.alpha_composite(img, glow)
+
+          draw = ImageDraw.Draw(img)
+          draw.text((tx + 10, ty + 12), txt, font=font, fill=(120, 70, 0, 220))
+          draw.text((tx, ty), txt, font=font, fill=(255, 220, 100, 255))
+          draw.text((tx - 4, ty - 4), txt, font=font, fill=(255, 245, 190, 255))
+
+          # Top flare
+          flare = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+          fd = ImageDraw.Draw(flare)
+          fd.ellipse([cx - 260, 40, cx + 260, 260], fill=(255, 215, 110, 85))
+          flare = flare.filter(ImageFilter.GaussianBlur(radius=60))
+          img = Image.alpha_composite(img, flare)
+
+          img.save('/tmp/icon-1024.png')
+
+          densities = [
+              ('mipmap-mdpi', 48),
+              ('mipmap-hdpi', 72),
+              ('mipmap-xhdpi', 96),
+              ('mipmap-xxhdpi', 144),
+              ('mipmap-xxxhdpi', 192),
+          ]
+          res_root = 'app/android/app/src/main/res'
+          for folder, size in densities:
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = img.resize((size, size), Image.LANCZOS).convert('RGBA')
+              resized.save(os.path.join(out_dir, 'ic_launcher.png'))
+
+              round_img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+              mask = Image.new('L', (size, size), 0)
+              md = ImageDraw.Draw(mask)
+              md.ellipse([0, 0, size, size], fill=255)
+              round_img.paste(resized, (0, 0), mask)
+              round_img.save(os.path.join(out_dir, 'ic_launcher_round.png'))
+
+          adaptive = os.path.join(res_root, 'mipmap-anydpi-v26')
+          if os.path.exists(adaptive):
+              shutil.rmtree(adaptive)
+
+          print('Realistic icon generated successfully')
+          PYEOF
+
+      - name: Configure manifest, permissions and SDK
         working-directory: app
         run: |
-          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/mipmap-anydpi-v26
-          echo '<?xml version="1.0" encoding="utf-8"?><vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#D71920" android:pathData="M0,0h108v108h-108z"/></vector>' > android/app/src/main/res/drawable/ic_bg.xml
-          echo '<?xml version="1.0" encoding="utf-8"?><vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#000000" android:pathData="M54,22 L83,83 L25,83 Z"/><path android:strokeColor="#FF202A" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M59,29 L40,78"/><path android:strokeColor="#FF873D" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M50,33 L33,72"/><path android:strokeColor="#FF404A" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M64,42 L53,76"/></vector>' > android/app/src/main/res/drawable/ic_fg.xml
-          echo '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/ic_bg"/><foreground android:drawable="@drawable/ic_fg"/></adaptive-icon>' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-          sed -i 's/android:label="[^"]*"/android:label="JESSI NOTES"/' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<\/manifest>/<queries><intent><action android:name="android.intent.action.VIEW"\/><data android:mimeType="*\/*"\/><\/intent><\/queries><\/manifest>/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="جيسي"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</manifest>|<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.INTERNET"/><queries><intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="*/*"/></intent><intent><action android:name="android.speech.RecognitionService"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries></manifest>|' android/app/src/main/AndroidManifest.xml
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle* 2>/dev/null || true
           sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' android/app/build.gradle* 2>/dev/null || true
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle* 2>/dev/null || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/g' android/app/build.gradle* 2>/dev/null || true
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle* 2>/dev/null || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle* 2>/dev/null || true
+          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
+
       - name: Build APK
         working-directory: app
         run: flutter build apk --release
+
       - uses: actions/upload-artifact@v4
         with:
-          name: JESSI-NOTES-APK
+          name: JESSI-APK
           path: app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
