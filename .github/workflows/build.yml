@@ -36,9 +36,12 @@ jobs:
       - name: Force compileSdk 36 on all Android subprojects
         run: |
           python3 << 'PYEOF'
-          path = 'app/android/build.gradle'
-          src = open(path, encoding='utf-8').read()
-          patch = '''
+          import os
+
+          groovy = 'app/android/build.gradle'
+          kts = 'app/android/build.gradle.kts'
+
+          groovy_patch = '''
           subprojects {
               afterEvaluate { project ->
                   if (project.hasProperty('android')) {
@@ -57,12 +60,45 @@ jobs:
               }
           }
           '''
-          if 'afterEvaluate { project ->' not in src:
-              src += '\n' + patch
-              open(path, 'w', encoding='utf-8').write(src)
-              print('Patched android/build.gradle')
-          else:
-              print('Subprojects patch already present')
+
+          kts_patch = '''
+          subprojects {
+              afterEvaluate {
+                  if (project.extensions.findByName("android") != null) {
+                      project.extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                          compileSdkVersion(36)
+                          defaultConfig {
+                              minSdkVersion(23)
+                              targetSdkVersion(36)
+                          }
+                          compileOptions {
+                              sourceCompatibility = JavaVersion.VERSION_17
+                              targetCompatibility = JavaVersion.VERSION_17
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+
+          patched = False
+          if os.path.exists(groovy):
+              src = open(groovy, encoding='utf-8').read()
+              if 'compileSdkVersion 36' not in src and 'compileSdk 36' not in src:
+                  open(groovy, 'a', encoding='utf-8').write('\n' + groovy_patch)
+              print('Patched: android/build.gradle')
+              patched = True
+
+          if os.path.exists(kts):
+              src = open(kts, encoding='utf-8').read()
+              if 'compileSdkVersion(36)' not in src and 'compileSdk = 36' not in src:
+                  open(kts, 'a', encoding='utf-8').write('\n' + kts_patch)
+              print('Patched: android/build.gradle.kts')
+              patched = True
+
+          if not patched:
+              print('ERROR: neither android/build.gradle nor android/build.gradle.kts found')
+              raise SystemExit(1)
           PYEOF
 
       - name: Split README into lib files
