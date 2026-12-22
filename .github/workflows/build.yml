@@ -38,53 +38,29 @@ jobs:
           python3 << 'PYEOF'
           import os
 
-          groovy = 'app/android/build.gradle'
-          kts = 'app/android/build.gradle.kts'
-
-          groovy_patch = '''
-          allprojects {
-              afterEvaluate { project ->
-                  if (project.extensions.findByName("android") != null) {
-                      project.android {
-                          compileSdkVersion 36
-                          minSdkVersion 23
-                      }
+          # Groovy file, so it works no matter which DSL the root project uses
+          open('app/android/force-sdk.gradle', 'w').write('''
+          subprojects {
+              afterEvaluate { p ->
+                  if (p.extensions.findByName("android") != null) {
+                      p.android.compileSdk = 36
                   }
               }
           }
-          '''
+          ''')
 
-          kts_patch = '''
-          allprojects {
-              afterEvaluate {
-                  extensions.findByName("android")?.let {
-                      (it as com.android.build.gradle.BaseExtension).apply {
-                          compileSdkVersion(36)
-                          minSdkVersion(23)
-                      }
-                  }
-              }
-          }
-          '''
-
-          patched = False
-          if os.path.exists(groovy):
-              src = open(groovy, encoding='utf-8').read()
-              if 'allprojects {' not in src or 'compileSdkVersion 36' not in src:
-                  open(groovy, 'a', encoding='utf-8').write('\n' + groovy_patch)
-              print('Patched: android/build.gradle')
-              patched = True
-
-          if os.path.exists(kts):
-              src = open(kts, encoding='utf-8').read()
-              if 'allprojects {' not in src or 'compileSdkVersion(36)' not in src:
-                  open(kts, 'a', encoding='utf-8').write('\n' + kts_patch)
-              print('Patched: android/build.gradle.kts')
-              patched = True
-
-          if not patched:
-              print('ERROR: neither android/build.gradle nor android/build.gradle.kts found')
-              raise SystemExit(1)
+          # Must be applied at the TOP, before evaluationDependsOn(":app")
+          for path, line in [
+              ('app/android/build.gradle.kts', 'apply(from = "force-sdk.gradle")\n'),
+              ('app/android/build.gradle', "apply from: 'force-sdk.gradle'\n"),
+          ]:
+              if os.path.exists(path):
+                  src = open(path, encoding='utf-8').read()
+                  open(path, 'w', encoding='utf-8').write(line + src)
+                  print('Patched:', path)
+                  break
+          else:
+              raise SystemExit('ERROR: no root build.gradle found')
           PYEOF
 
       - name: Split README into lib files
@@ -101,16 +77,18 @@ jobs:
                   os.makedirs(os.path.dirname(full), exist_ok=True)
                   open(full, 'w', encoding='utf-8').write(code.strip() + '\n')
               print(f"Split into {len(matches)} files: {[m[0].strip() for m in matches]}")
-          else:
+          elif 'void main' in content:
               open('app/lib/main.dart', 'w', encoding='utf-8').write(content)
               print("Single main.dart")
+          else:
+              raise SystemExit('ERROR: README.md has no <<<FILE:...>>> blocks and no Dart main()')
           PYEOF
 
       - name: Generate realistic 4K icon
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq python3-pil fonts-dejavu-core
-          python3 << 'PYEOF'
+          /usr/bin/python3 << 'PYEOF'
           from PIL import Image, ImageDraw, ImageFilter, ImageFont
           import random, os, shutil
 
@@ -234,8 +212,6 @@ jobs:
           sed -i 's|</manifest>|<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.INTERNET"/><queries><intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="*/*"/></intent><intent><action android:name="android.speech.RecognitionService"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries></manifest>|' android/app/src/main/AndroidManifest.xml
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle* 2>/dev/null || true
           sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' android/app/build.gradle* 2>/dev/null || true
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle* 2>/dev/null || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle* 2>/dev/null || true
           echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
 
       - name: Build APK
