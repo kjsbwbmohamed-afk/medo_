@@ -42,16 +42,15 @@ jobs:
           kts = 'app/android/build.gradle.kts'
 
           groovy_patch = '''
-          gradle.projectsEvaluated {
-              subprojects.each { proj ->
-                  def androidExt = proj.extensions.findByName('android')
-                  if (androidExt != null) {
-                      androidExt.compileSdkVersion 36
-                      androidExt.defaultConfig {
+          subprojects {
+              pluginManager.withPlugin('com.android.library') {
+                  android {
+                      compileSdkVersion 36
+                      defaultConfig {
                           minSdkVersion 23
                           targetSdkVersion 36
                       }
-                      androidExt.compileOptions {
+                      compileOptions {
                           sourceCompatibility JavaVersion.VERSION_17
                           targetCompatibility JavaVersion.VERSION_17
                       }
@@ -61,16 +60,15 @@ jobs:
           '''
 
           kts_patch = '''
-          gradle.projectsEvaluated {
-              subprojects.forEach { proj ->
-                  val androidExt = proj.extensions.findByType(com.android.build.gradle.BaseExtension::class.java)
-                  if (androidExt != null) {
-                      androidExt.compileSdkVersion(36)
-                      androidExt.defaultConfig {
+          subprojects {
+              plugins.withId("com.android.library") {
+                  extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                      compileSdkVersion(36)
+                      defaultConfig {
                           minSdkVersion(23)
                           targetSdkVersion(36)
                       }
-                      androidExt.compileOptions {
+                      compileOptions {
                           sourceCompatibility = JavaVersion.VERSION_17
                           targetCompatibility = JavaVersion.VERSION_17
                       }
@@ -82,14 +80,14 @@ jobs:
           patched = False
           if os.path.exists(groovy):
               src = open(groovy, encoding='utf-8').read()
-              if 'gradle.projectsEvaluated' not in src:
+              if 'pluginManager.withPlugin' not in src:
                   open(groovy, 'a', encoding='utf-8').write('\n' + groovy_patch)
               print('Patched: android/build.gradle')
               patched = True
 
           if os.path.exists(kts):
               src = open(kts, encoding='utf-8').read()
-              if 'gradle.projectsEvaluated' not in src:
+              if 'plugins.withId("com.android.library")' not in src:
                   open(kts, 'a', encoding='utf-8').write('\n' + kts_patch)
               print('Patched: android/build.gradle.kts')
               patched = True
