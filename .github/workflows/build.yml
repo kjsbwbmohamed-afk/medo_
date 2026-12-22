@@ -33,6 +33,38 @@ jobs:
           rm -f test/widget_test.dart
           flutter pub get
 
+      - name: Force compileSdk 36 on all Android subprojects
+        run: |
+          python3 << 'PYEOF'
+          path = 'app/android/build.gradle'
+          src = open(path, encoding='utf-8').read()
+          patch = '''
+          subprojects {
+              afterEvaluate { project ->
+                  if (project.hasProperty('android')) {
+                      project.android {
+                          compileSdkVersion 36
+                          defaultConfig {
+                              minSdkVersion 23
+                              targetSdkVersion 36
+                          }
+                          compileOptions {
+                              sourceCompatibility JavaVersion.VERSION_17
+                              targetCompatibility JavaVersion.VERSION_17
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+          if 'afterEvaluate { project ->' not in src:
+              src += '\n' + patch
+              open(path, 'w', encoding='utf-8').write(src)
+              print('Patched android/build.gradle')
+          else:
+              print('Subprojects patch already present')
+          PYEOF
+
       - name: Split README into lib files
         run: |
           python3 << 'PYEOF'
