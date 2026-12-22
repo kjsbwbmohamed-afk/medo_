@@ -31,6 +31,33 @@ jobs:
           cd app
           flutter pub add "file_picker:^8.1.2" "path_provider:^2.1.4" "open_filex:^4.5.0" "audioplayers:^6.1.0" "image:^4.2.0" "record:^5.1.2" "video_player:^2.9.1" "flutter_tts:^4.0.2" "speech_to_text:^7.0.0"
           rm -f test/widget_test.dart
+          flutter pub get
+
+      - name: Patch record_linux compile compatibility
+        run: |
+          python3 << 'PYEOF'
+          import glob, re
+
+          files = glob.glob('/home/runner/.pub-cache/hosted/pub.dev/record_linux-*/lib/record_linux.dart')
+          for path in files:
+              src = open(path, encoding='utf-8').read()
+              if "import 'dart:typed_data';" not in src:
+                  src = "import 'dart:typed_data';\n" + src
+              src = re.sub(
+                  r'Future<bool>\s+hasPermission\s*\(\s*String\s+recorderId\s*\)',
+                  'Future<bool> hasPermission(String recorderId, {bool request = true})',
+                  src
+              )
+              if 'startStream(' not in src:
+                  src = re.sub(
+                      r'(class\s+RecordLinux\s+extends\s+[^{]+\{)',
+                      r"\1\n  @override\n  Future<Stream<Uint8List>> startStream(String recorderId, RecordConfig config) => Stream<Uint8List>.empty();",
+                      src,
+                      count=1
+                  )
+              open(path, 'w', encoding='utf-8').write(src)
+              print(f'Patched: {path}')
+          PYEOF
 
       - name: Split README into lib files
         run: |
@@ -64,7 +91,6 @@ jobs:
           img = Image.new('RGBA', (W, W), (3, 4, 10, 255))
           draw = ImageDraw.Draw(img)
 
-          # Nebula layers
           for (cx_f, cy_f, rad_f, col, alpha) in [
               (0.25, 0.25, 0.65, (168, 85, 247), 95),
               (0.78, 0.30, 0.55, (34, 230, 255), 85),
@@ -84,7 +110,6 @@ jobs:
 
           draw = ImageDraw.Draw(img)
 
-          # Stars
           for _ in range(420):
               x, y = random.randint(0, W), random.randint(0, W)
               s = random.uniform(0.6, 3.2)
@@ -92,7 +117,6 @@ jobs:
               col = random.choice([(255,255,255),(191,216,255),(255,241,168),(255,176,102),(217,184,255)])
               draw.ellipse([x-s, y-s, x+s, y+s], fill=col + (a,))
 
-          # Black hole / glowing ring
           cx, cy = W // 2, int(W * 0.42)
           halo = Image.new('RGBA', (W, W), (0, 0, 0, 0))
           hd = ImageDraw.Draw(halo)
@@ -104,7 +128,6 @@ jobs:
           img = Image.alpha_composite(img, halo)
           draw = ImageDraw.Draw(img)
 
-          # Accretion disk
           disk = Image.new('RGBA', (W, W), (0, 0, 0, 0))
           dd = ImageDraw.Draw(disk)
           for i in range(18):
@@ -116,11 +139,9 @@ jobs:
           img = Image.alpha_composite(img, disk)
           draw = ImageDraw.Draw(img)
 
-          # Event horizon
           draw.ellipse([cx - 120, cy - 120, cx + 120, cy + 120], fill=(2, 3, 8, 255))
           draw.ellipse([cx - 123, cy - 123, cx + 123, cy + 123], outline=(255, 216, 120, 235), width=5)
 
-          # Golden 3D "J"
           try:
               font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 520)
           except Exception:
@@ -142,7 +163,6 @@ jobs:
           draw.text((tx, ty), txt, font=font, fill=(255, 220, 100, 255))
           draw.text((tx - 4, ty - 4), txt, font=font, fill=(255, 245, 190, 255))
 
-          # Top flare
           flare = Image.new('RGBA', (W, W), (0, 0, 0, 0))
           fd = ImageDraw.Draw(flare)
           fd.ellipse([cx - 260, 40, cx + 260, 260], fill=(255, 215, 110, 85))
