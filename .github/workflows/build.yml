@@ -29,35 +29,9 @@ jobs:
         run: |
           flutter create --platforms=android --org=com.jessi --project-name=jessi app
           cd app
-          flutter pub add "file_picker:^8.1.2" "path_provider:^2.1.4" "open_filex:^4.5.0" "audioplayers:^6.1.0" "image:^4.2.0" "record:^5.1.2" "video_player:^2.9.1" "flutter_tts:^4.0.2" "speech_to_text:^7.0.0"
+          flutter pub add "file_picker:^8.1.2" "path_provider:^2.1.4" "open_filex:^4.5.0" "audioplayers:^6.1.0" "image:^4.2.0" "record:^6.0.0" "video_player:^2.9.1" "flutter_tts:^4.0.2" "speech_to_text:^7.0.0"
           rm -f test/widget_test.dart
           flutter pub get
-
-      - name: Patch record_linux compile compatibility
-        run: |
-          python3 << 'PYEOF'
-          import glob, re
-
-          files = glob.glob('/home/runner/.pub-cache/hosted/pub.dev/record_linux-*/lib/record_linux.dart')
-          for path in files:
-              src = open(path, encoding='utf-8').read()
-              if "import 'dart:typed_data';" not in src:
-                  src = "import 'dart:typed_data';\n" + src
-              src = re.sub(
-                  r'Future<bool>\s+hasPermission\s*\(\s*String\s+recorderId\s*\)',
-                  'Future<bool> hasPermission(String recorderId, {bool request = true})',
-                  src
-              )
-              if 'startStream(' not in src:
-                  src = re.sub(
-                      r'(class\s+RecordLinux\s+extends\s+[^{]+\{)',
-                      r"\1\n  @override\n  Future<Stream<Uint8List>> startStream(String recorderId, RecordConfig config) => Stream<Uint8List>.empty();",
-                      src,
-                      count=1
-                  )
-              open(path, 'w', encoding='utf-8').write(src)
-              print(f'Patched: {path}')
-          PYEOF
 
       - name: Split README into lib files
         run: |
