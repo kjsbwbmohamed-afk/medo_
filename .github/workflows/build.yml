@@ -42,17 +42,12 @@ jobs:
           kts = 'app/android/build.gradle.kts'
 
           groovy_patch = '''
-          subprojects {
-              pluginManager.withPlugin('com.android.library') {
-                  android {
-                      compileSdkVersion 36
-                      defaultConfig {
+          allprojects {
+              afterEvaluate { project ->
+                  if (project.extensions.findByName("android") != null) {
+                      project.android {
+                          compileSdkVersion 36
                           minSdkVersion 23
-                          targetSdkVersion 36
-                      }
-                      compileOptions {
-                          sourceCompatibility JavaVersion.VERSION_17
-                          targetCompatibility JavaVersion.VERSION_17
                       }
                   }
               }
@@ -60,17 +55,12 @@ jobs:
           '''
 
           kts_patch = '''
-          subprojects {
-              plugins.withId("com.android.library") {
-                  extensions.configure<com.android.build.gradle.BaseExtension>("android") {
-                      compileSdkVersion(36)
-                      defaultConfig {
+          allprojects {
+              afterEvaluate {
+                  extensions.findByName("android")?.let {
+                      (it as com.android.build.gradle.BaseExtension).apply {
+                          compileSdkVersion(36)
                           minSdkVersion(23)
-                          targetSdkVersion(36)
-                      }
-                      compileOptions {
-                          sourceCompatibility = JavaVersion.VERSION_17
-                          targetCompatibility = JavaVersion.VERSION_17
                       }
                   }
               }
@@ -80,14 +70,14 @@ jobs:
           patched = False
           if os.path.exists(groovy):
               src = open(groovy, encoding='utf-8').read()
-              if 'pluginManager.withPlugin' not in src:
+              if 'allprojects {' not in src or 'compileSdkVersion 36' not in src:
                   open(groovy, 'a', encoding='utf-8').write('\n' + groovy_patch)
               print('Patched: android/build.gradle')
               patched = True
 
           if os.path.exists(kts):
               src = open(kts, encoding='utf-8').read()
-              if 'plugins.withId("com.android.library")' not in src:
+              if 'allprojects {' not in src or 'compileSdkVersion(36)' not in src:
                   open(kts, 'a', encoding='utf-8').write('\n' + kts_patch)
               print('Patched: android/build.gradle.kts')
               patched = True
